@@ -108,6 +108,18 @@ fn rangees(tailles: &[Taille], tourne: &[bool], laize: f64, espace: f64, trier: 
 pub fn taille_page(pdf: &[u8], page: usize) -> Result<Taille, String> {
     let doc = Document::load_mem(pdf).map_err(|e| format!("PDF illisible : {e}"))?;
     let id = *doc.get_pages().get(&(page as u32)).ok_or(format!("pas de page {page}"))?;
+    taille_dans_document(&doc, id)
+}
+
+/// Toutes les tailles avec une seule lecture du PDF et de son arbre des pages.
+/// Une erreur globale désigne un PDF illisible ; chaque page garde sa propre erreur,
+/// pour que l'appelant choisisse entre arrêter au premier échec et refuser l'ensemble.
+pub fn tailles_pages(pdf: &[u8]) -> Result<Vec<Result<Taille, String>>, String> {
+    let doc = Document::load_mem(pdf).map_err(|e| format!("PDF illisible : {e}"))?;
+    Ok(doc.get_pages().into_values().map(|id| taille_dans_document(&doc, id)).collect())
+}
+
+fn taille_dans_document(doc: &Document, id: ObjectId) -> Result<Taille, String> {
     let b = doc.get_dictionary(id).map_err(|e| e.to_string())?.get(b"MediaBox").ok().and_then(nombres).filter(|b| b.len() == 4).ok_or("page sans MediaBox")?;
     Ok(Taille { largeur: b[2] - b[0], hauteur: b[3] - b[1] })
 }
@@ -467,8 +479,64 @@ pub(crate) mod tests {
 
     const MM: f64 = PT_PAR_MM;
 
+    /// PDF synthétique : une MediaBox par page, None pour une page mal formée.
+    pub(crate) fn pdf_geometries(boites: &[Option<[f32; 4]>]) -> Vec<u8> {
+        let mut doc = Document::with_version("1.4");
+        let pages = doc.new_object_id();
+        let contenu = doc.add_object(Stream::new(dictionary! {}, b"q Q".to_vec()));
+        let enfants: Vec<Object> = boites.iter().map(|boite| {
+            let mut page = dictionary! { "Type" => "Page", "Parent" => pages, "Contents" => contenu };
+            if let Some(b) = boite {
+                page.set("MediaBox", b.iter().map(|n| Object::Real(*n)).collect::<Vec<_>>());
+            }
+            doc.add_object(page).into()
+        }).collect();
+        doc.objects.insert(pages, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => enfants, "Count" => boites.len() as i64 }));
+        let catalogue = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
+        doc.trailer.set("Root", catalogue);
+        let mut pdf = vec![];
+        doc.save_to(&mut pdf).unwrap();
+        pdf
+    }
+
+    #[test]
+    #[ignore = "mesure locale, sans seuil de temps dans les tests"]
+    fn mesure_geometrie_pdf() {
+        let boites: Vec<_> = (0..100).map(|n| Some([10.0, 20.0, 610.0 + n as f32, 820.0])).collect();
+        let pdf = pdf_geometries(&boites);
+        let ancien = || (1..).map_while(|n| taille_page(&pdf, n).ok()).collect::<Vec<_>>();
+        assert_eq!(ancien().len(), 100);
+        let nouveau = || tailles_pages(&pdf).unwrap().into_iter().collect::<Result<Vec<_>, _>>().unwrap();
+        assert_eq!(ancien(), nouveau(), "les mêmes dimensions, page par page");
+        let _ = (ancien(), nouveau());
+        for i in 0..5 {
+            let mesurer = |f: &dyn Fn() -> Vec<Taille>| {
+                let debut = std::time::Instant::now();
+                std::hint::black_box(f());
+                debut.elapsed()
+            };
+            let (avant, apres) = if i % 2 == 0 { (mesurer(&ancien), mesurer(&nouveau)) } else {
+                let apres = mesurer(&nouveau);
+                (mesurer(&ancien), apres)
+            };
+            eprintln!("mesure {i}: ancien={avant:?}, nouveau={apres:?}, octets={}", pdf.len());
+        }
+    }
+
     fn t(l: f64, h: f64) -> Taille {
         Taille { largeur: l * MM, hauteur: h * MM }
+    }
+
+    #[test]
+    fn tailles_pages_conservent_dimensions_et_erreurs() {
+        let pdf = pdf_geometries(&[Some([-10.5, 20.0, 89.5, 220.5]), None, Some([30.0, -40.0, 230.0, 60.0])]);
+        let tailles = tailles_pages(&pdf).unwrap();
+        assert_eq!(tailles, vec![Ok(Taille { largeur: 100.0, hauteur: 200.5 }), Err("page sans MediaBox".into()), Ok(Taille { largeur: 200.0, hauteur: 100.0 })]);
+        for (i, taille) in tailles.into_iter().enumerate() {
+            assert_eq!(taille, taille_page(&pdf, i + 1));
+        }
+        assert!(tailles_pages(b"pas un PDF").is_err());
+        assert!(tailles_pages(&pdf_geometries(&[])).unwrap().is_empty());
     }
 
     #[test]
