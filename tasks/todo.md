@@ -9,4 +9,18 @@ Lots ERP 1 a 3 valides separement, aucun merge/deploiement dans cette session.
 - [x] Remplacer les boucles de geometrie et deplacer le calcul de surface dans spawn_blocking.
 - [x] Tester geometries, arret sur page invalide, alertes Kona et rotation ; contre-epreuves et A/B.
 - [x] Cargo test serveur, clippy, relecture independante et preuve ecrite.
-- [ ] Validation avant lot 5 ; aucune fusion, version, release ou intervention atelier sans cette etape.
+- [x] Point 4 valide ; reprise du point 5 autorisee. Aucun merge ou deploiement.
+
+## Lot 5 - Preparation bornee et reutilisation du PDF
+
+Base 1173ca1 (copie du lot 4 valide cc9f376), branche codex/rip-preparation-memoire.
+Reprise de l’ebauche existante ; son checkout d’origine est preserve.
+- [x] Examiner allocations, captures de buffers, callers et annulation des closures bloquantes.
+- [x] Ajouter une seule preparation lourde a la fois, independante du rendu ; conserver la garde dans les operations bloquantes apres annulation.
+- [x] Reutiliser le buffer PDF normalise pour surface, precontrole et construction initiale ; garder l'original prioritaire en reedition.
+- [x] Conserver les ecritures sans copie complete du tampon partage et retirer la copie de rotation.
+- [x] Tester attente avant traitement, erreurs liberant le permis, annulation, normalisation et original prioritaire.
+- [x] Mesurer lectures/copies/concurrence, contre-epreuves, suite serveur complete, clippy, revue et preuve.
+- [ ] Validation avant point 6 ; erreurs de precontrole et politique actuelle conservees pour ce lot.
+
+Preuve lot 5 : tasks/preuve-preparation-memoire.md ; suite serveur 259 reussites, 2 ignores ; cinq mutations detectees et revue conforme.
