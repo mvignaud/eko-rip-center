@@ -257,11 +257,12 @@ fn geometries(rep: &std::path::Path, t: &Travail, mises: &[reperage::Mise]) -> V
     let e = &edition_effective(&t.demande).0;
     let rotation = if e.rotation == 0 && t.alertes.iter().any(|a| a.code == "rotation_auto") { 90 } else { e.rotation };
     let mm = imbrication::PT_PAR_MM;
-    (1..)
-        .map_while(|n| imbrication::taille_page(&produit, n).ok().map(|p| (n, p)))
-        .map(|(n, p)| {
-            let s = imbrication::taille_page(&original, n).ok()?;
-            let (dx, dy) = mises.get(n - 1).map_or((0.0, 0.0), |m| m.decalage);
+    let produit = imbrication::tailles_pages(&produit).unwrap_or_default();
+    let original = imbrication::tailles_pages(&original).unwrap_or_default();
+    produit.into_iter().map_while(Result::ok).enumerate()
+        .map(|(i, p)| {
+            let s = original.get(i)?.as_ref().ok()?;
+            let (dx, dy) = mises.get(i).map_or((0.0, 0.0), |m| m.decalage);
             let b = e.bords_mm();
             Some(Geometrie { image_mm: [dx / mm + b[0], dy / mm + b[1], p.largeur / mm - b[0] - b[2], p.hauteur / mm - b[1] - b[3]], source_mm: [s.largeur / mm, s.hauteur / mm], rotation, bords_mm: b })
         })
@@ -901,7 +902,7 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
     // Refus anticipé si le rendu ne tiendrait pas au-dessus du seuil d'espace libre.
     if format == Format::Pdf && d.mode == Mode::Imprimer && etat.config.seuil_libre > 0 {
         let pdf = tokio::fs::read(rep.join(format.fichier())).await.map_err(|e| interne(e.to_string()))?;
-        let surface = (1..).map_while(|n| imbrication::taille_page(&pdf, n).ok()).map(|t| t.largeur * t.hauteur / (imbrication::PT_PAR_MM * imbrication::PT_PAR_MM) / 1e6).sum::<f64>();
+        let surface = tokio::task::spawn_blocking(move || surface_pdf(&pdf)).await.map_err(|e| interne(e.to_string()))?;
         let besoin = place_estimee(surface, d.dpi);
         if let Some((_, libre)) = espace_disque(&etat.config.donnees).await
             && libre < etat.config.seuil_libre.saturating_add(besoin)
@@ -1072,9 +1073,8 @@ fn alertes_kona(pdf: &[u8], reperage: reperage::Reperage) -> Vec<controle::Alert
     if reperage == reperage::Reperage::Aucun {
         return vec![];
     }
-    (1..)
-        .map_while(|n| imbrication::taille_page(pdf, n).ok().map(|t| (n, t)))
-        .flat_map(|(n, t)| reperage::ecarts(reperage, t.largeur, t.hauteur).into_iter().map(move |(code, detail)| controle::Alerte { code: code.into(), page: Some(n), detail }))
+    imbrication::tailles_pages(pdf).unwrap_or_default().into_iter().map_while(Result::ok).enumerate()
+        .flat_map(|(i, t)| reperage::ecarts(reperage, t.largeur, t.hauteur).into_iter().map(move |(code, detail)| controle::Alerte { code: code.into(), page: Some(i + 1), detail }))
         .collect()
 }
 
@@ -1091,9 +1091,8 @@ fn infos_travail(etat: &Etat, id: Uuid, nom: &str, d: &Demande, fiche: &Fiche) -
 /// Une page plus large que la laize (repérage compris) qui y tient tournée de 90° : rend
 /// l'alerte à joindre au travail. Toutes les pages doivent tenir une fois tournées.
 fn trop_large(pdf: &[u8], reperage: reperage::Reperage, laize_mm: f64) -> Option<controle::Alerte> {
-    let n = lopdf::Document::load_mem(pdf).ok()?.get_pages().len();
+    let tailles = imbrication::tailles_pages(pdf).ok()?.into_iter().collect::<Result<Vec<_>, _>>().ok()?;
     let mm = imbrication::PT_PAR_MM;
-    let tailles: Vec<imbrication::Taille> = (1..=n).map(|p| imbrication::taille_page(pdf, p)).collect::<Result<_, _>>().ok()?;
     let largeur = |l: f64, h: f64| reperage::mise_en_page(reperage, l, h, 0).page.0 / mm;
     let trop = tailles.iter().find(|t| largeur(t.largeur, t.hauteur) > laize_mm + 0.01)?;
     tailles.iter().all(|t| largeur(t.hauteur, t.largeur) <= laize_mm + 0.01).then(|| controle::Alerte {
@@ -2411,6 +2410,11 @@ async fn espace_disque(chemin: &std::path::Path) -> Option<(u64, u64)> {
     let texte = String::from_utf8_lossy(&o.stdout).into_owned();
     let champs: Vec<u64> = texte.lines().nth(1)?.split_whitespace().filter_map(|c| c.parse().ok()).collect();
     Some((champs.first()? * 1024, champs.get(2)? * 1024))
+}
+
+/// Surface en m² du préfixe de pages lisibles, comme le contrôle d'espace historique.
+fn surface_pdf(pdf: &[u8]) -> f64 {
+    imbrication::tailles_pages(pdf).unwrap_or_default().into_iter().map_while(Result::ok).map(|t| t.largeur * t.hauteur / (imbrication::PT_PAR_MM * imbrication::PT_PAR_MM) / 1e6).sum()
 }
 
 /// Place estimée d'un travail rendu : ≈ 1 Go/m² à 600 dpi, au carré de la résolution.
@@ -4299,6 +4303,54 @@ mod tests {
     /// passent l'un après l'autre (sinon la restauration d'une sauvegarde efface les préfixes
     /// qu'un autre essai vient d'ajouter).
     static DECOUPE_GLOBALE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    #[test]
+    fn geometrie_multipage_surface_alertes_et_rotation() {
+        let pdf = imbrication::tests::pdf_geometries(&[Some([10.0, 20.0, 730.0, 380.0]), Some([-10.0, 30.0, 350.0, 750.0])]);
+        let mm = imbrication::PT_PAR_MM;
+        let attendu = 2.0 * 720.0 * 360.0 / (mm * mm) / 1e6;
+        assert!((surface_pdf(&pdf) - attendu).abs() < 1e-9);
+        let alertes = alertes_kona(&pdf, reperage::Reperage::CadreCode);
+        assert_eq!(alertes.iter().map(|a| (a.page, a.code.as_str())).collect::<Vec<_>>(), vec![(Some(1), "reperes_image_petite"), (Some(2), "reperes_image_petite")]);
+        assert!(trop_large(&pdf, reperage::Reperage::Aucun, 200.0).is_none(), "toutes les pages ne tiendraient pas tournées");
+        let tournable = imbrication::tests::pdf_geometries(&[Some([10.0, 20.0, 730.0, 380.0]), Some([0.0, 0.0, 700.0, 300.0])]);
+        assert_eq!(trop_large(&tournable, reperage::Reperage::Aucun, 200.0).unwrap().code, "rotation_auto");
+
+        let mauvais = imbrication::tests::pdf_geometries(&[Some([10.0, 20.0, 730.0, 380.0]), None, Some([0.0, 0.0, 100.0, 100.0])]);
+        assert!((surface_pdf(&mauvais) - attendu / 2.0).abs() < 1e-9, "surface arrêtée à la page illisible");
+        assert_eq!(alertes_kona(&mauvais, reperage::Reperage::CadreCode).iter().map(|a| a.page).collect::<Vec<_>>(), vec![Some(1)], "pas de saut silencieux de la page illisible");
+        assert!(trop_large(&mauvais, reperage::Reperage::Aucun, 200.0).is_none(), "pas de rotation proposée sur un document partiellement lisible");
+        assert_eq!(surface_pdf(b"pas un PDF"), 0.0);
+        assert!(alertes_kona(b"pas un PDF", reperage::Reperage::CadreCode).is_empty());
+    }
+
+    #[test]
+    fn geometrie_multipage_source_et_produit_restent_alignees() {
+        let rep = std::env::temp_dir().join(format!("eko-rip-geometrie-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&rep).unwrap();
+        let source = imbrication::tests::pdf_geometries(&[Some([0.0, 0.0, 100.0, 200.0]), None, Some([10.0, 20.0, 310.0, 420.0])]);
+        let produit = imbrication::tests::pdf_geometries(&[Some([10.0, 20.0, 210.0, 420.0]), Some([0.0, 0.0, 300.0, 500.0]), Some([0.0, 0.0, 600.0, 800.0])]);
+        std::fs::write(rep.join("source-original.pdf"), source).unwrap();
+        std::fs::write(rep.join("source.pdf"), produit).unwrap();
+        let t: Travail = serde_json::from_value(serde_json::json!({ "id": Uuid::new_v4(), "nom": "multipage.pdf", "statut": "termine", "erreur": null, "cree_le": 0 })).unwrap();
+        let resultat = geometries(&rep, &t, &[]);
+        let mm = imbrication::PT_PAR_MM;
+        assert_eq!(resultat.len(), 3);
+        assert_eq!(resultat[0].as_ref().unwrap().source_mm, [100.0 / mm, 200.0 / mm]);
+        assert_eq!(resultat[0].as_ref().unwrap().image_mm, [0.0, 0.0, 200.0 / mm, 400.0 / mm]);
+        assert!(resultat[1].is_none(), "une source illisible ne décale pas les suivantes");
+        assert_eq!(resultat[2].as_ref().unwrap().source_mm, [300.0 / mm, 400.0 / mm]);
+        std::fs::write(rep.join("source-original.pdf"), imbrication::tests::pdf_geometries(&[Some([0.0, 0.0, 100.0, 200.0])])).unwrap();
+        let court = geometries(&rep, &t, &[]);
+        assert_eq!(court.len(), 3);
+        assert!(court[1].is_none() && court[2].is_none(), "les pages source manquantes restent à leur position");
+        std::fs::write(rep.join("source.pdf"), imbrication::tests::pdf_geometries(&[Some([0.0, 0.0, 200.0, 400.0]), None, Some([0.0, 0.0, 600.0, 800.0])])).unwrap();
+        assert_eq!(geometries(&rep, &t, &[]).len(), 1, "arrêt au premier produit illisible");
+        std::fs::remove_file(rep.join("source-original.pdf")).unwrap();
+        let resultat = geometries(&rep, &t, &[]);
+        assert_eq!(resultat[0].as_ref().unwrap().source_mm, [200.0 / mm, 400.0 / mm], "sans original, le produit est sa propre source");
+        std::fs::remove_dir_all(rep).unwrap();
+    }
 
     #[test]
     fn purge_des_vieux_travaux_inactifs() {
