@@ -1,7 +1,7 @@
 ---
 titre: Feuille de route
 description: Ce que le RIP libre E-KO RIP Center a fait, ce qui est en cours et ce qui est planifié. Page publique, mise à jour à chaque version, sans date promise.
-maj: 2026-11-05
+maj: 2026-11-08
 ---
 La feuille de route d'E-KO RIP Center est publique. Nous la tenons à jour à chaque version : une fonction passe de « Planifié » à « En cours », puis à « Fait ». Les dates ne sont pas promises, car beaucoup de points attendent un essai sur une vraie machine à l'atelier. Il vous manque une fonction ? Demandez-la par [/contact/](/contact/). Il vous manque une machine ? Dites-le sur [/compatibilite/](/compatibilite/). Le code et les tickets sont sur [GitHub](https://github.com/mvignaud/eko-rip-center).
 
