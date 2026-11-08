@@ -356,6 +356,23 @@ fn env_ou(nom: &str, defaut: &str) -> String {
     std::env::var(nom).unwrap_or_else(|_| defaut.to_string())
 }
 
+/// Initialise Sentry si `SENTRY_DSN` est posé (`/etc/default/eko-rip-serveur`) et que la
+/// télémétrie n'est pas coupée. Le garde renvoyé reste vivant dans `main` : à sa libération les
+/// événements en attente sont envoyés. `SENTRY_PII=1` active `send_default_pii` (désactivé par
+/// défaut : le RIP voit des fichiers et des noms de clients).
+fn sentry_init() -> Option<sentry::ClientInitGuard> {
+    let dsn = std::env::var("SENTRY_DSN").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())?;
+    if telemetrie::desactive_par_env() {
+        return None;
+    }
+    let mut options = sentry::ClientOptions::default();
+    options.release = sentry::release_name!();
+    options.environment = std::env::var("SENTRY_ENVIRONMENT").ok().filter(|v| !v.is_empty()).map(Into::into);
+    options.send_default_pii = env_ou("SENTRY_PII", "0") == "1";
+    let guard = sentry::init((dsn, options));
+    guard.is_enabled().then_some(guard)
+}
+
 #[tokio::main]
 async fn main() {
     let donnees = PathBuf::from(env_ou("EKO_RIP_DATA", "eko-rip-data"));
@@ -369,6 +386,8 @@ async fn main() {
     if args.first().map(String::as_str) == Some("renvoi") {
         std::process::exit(commande_renvoi(&donnees, args.get(1).map(String::as_str)));
     }
+    // Sentry : suivi des plantages du serveur. Désactivé sans SENTRY_DSN, et par EKO_TELEMETRIE=0.
+    let _sentry = sentry_init();
     let config = Config {
         profils: donnees.join("profils"),
         donnees,

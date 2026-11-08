@@ -31,3 +31,9 @@ EKO_RIP_CLOUD_URL=https://platform.e-ko.rip
 # Rendu plus long que ce nombre de minutes : rapport de bug automatique « lenteur » (seulement si
 # les rapports automatiques ont été acceptés dans Système › Rapports de bug).
 #EKO_RIP_LENTEUR_MIN=30
+# Suivi des plantages (Sentry) : renseigner le DSN pour l'activer ; sans lui, rien n'est envoyé.
+# Coupé aussi par EKO_TELEMETRIE=0. Les données personnelles (IP, en-têtes) restent exclues
+# sauf SENTRY_PII=1.
+#SENTRY_DSN=
+#SENTRY_ENVIRONMENT=production
+#SENTRY_PII=0
