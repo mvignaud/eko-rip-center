@@ -46,6 +46,7 @@ hkdf = "0.13"
 # Signature des webhooks de l'ERP et des commandes de restauration, signature AWS (S3).
 hmac = "0.13"
 aes-gcm = "0.11"
+sentry = { version = "0.49.5", default-features = false, features = ["backtrace", "contexts", "panic", "debug-images", "ureq", "rustls"] }
 
 [package.metadata.deb]
 name = "eko-rip-cloud"

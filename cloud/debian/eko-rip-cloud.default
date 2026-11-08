@@ -28,3 +28,9 @@
 #CHATWOOT_DEMANDES_INBOX=
 #CHATWOOT_DEMANDES_HMAC=
 #CHATWOOT_DEMANDES_WEBHOOK_SECRET=
+# Suivi des plantages (Sentry) : renseigner le DSN pour l'activer ; sans lui, rien n'est envoyé.
+# Sur o2switch : à mettre dans secrets.env à côté de app.js (ou dans les variables de l'application).
+# Les données personnelles (IP, en-têtes) restent exclues sauf SENTRY_PII=1.
+#SENTRY_DSN=
+#SENTRY_ENVIRONMENT=production
+#SENTRY_PII=0
