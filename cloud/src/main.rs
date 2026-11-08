@@ -23,10 +23,24 @@ fn env_ou(nom: &str, defaut: &str) -> String {
     std::env::var(nom).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| defaut.to_string())
 }
 
+/// Initialise Sentry si `SENTRY_DSN` est posé. Le garde renvoyé reste vivant dans `main`.
+/// `SENTRY_PII=1` active `send_default_pii` (désactivé par défaut : comptes et sites des clients).
+fn sentry_init() -> Option<sentry::ClientInitGuard> {
+    let dsn = std::env::var("SENTRY_DSN").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())?;
+    let mut options = sentry::ClientOptions::default();
+    options.release = sentry::release_name!();
+    options.environment = std::env::var("SENTRY_ENVIRONMENT").ok().filter(|v| !v.is_empty()).map(Into::into);
+    options.send_default_pii = env_ou("SENTRY_PII", "0") == "1";
+    let guard = sentry::init((dsn, options));
+    guard.is_enabled().then_some(guard)
+}
+
 #[tokio::main]
 async fn main() {
     let donnees = PathBuf::from(env_ou("EKO_CLOUD_DATA", "eko-cloud-data"));
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Seul le service (sans sous-commande) envoie à Sentry ; le garde vit jusqu'à la fin de `main`.
+    let _sentry = if args.is_empty() { sentry_init() } else { None };
     match args.first().map(String::as_str) {
         Some("valider") => std::process::exit(match args.get(1).map(|c| appairage::valider(&donnees, c, args.get(2).map_or("", String::as_str))) {
             Some(Ok(c)) => {

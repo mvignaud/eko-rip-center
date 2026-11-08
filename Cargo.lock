@@ -1212,6 +1212,7 @@ dependencies = [
  "p256",
  "rusqlite",
  "rustls",
+ "sentry",
  "serde",
  "serde_json",
  "sha2 0.11.1",
