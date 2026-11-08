@@ -15,7 +15,14 @@ parité ; d'ici là, 0.Y.Z.
 
 ## [Non publié]
 
+## [0.34.0] — 2026-11-08
+
 ### Ajouté
+- **Suivi des plantages (Sentry) pour le serveur RIP et la plate-forme Cloud.** Désactivé tant
+  que `SENTRY_DSN` n'est pas renseigné (`/etc/default/eko-rip-serveur`, `secrets.env` du Cloud) ;
+  coupé aussi par `EKO_TELEMETRIE=0` sur le serveur. Aucune donnée personnelle (adresse IP,
+  en-têtes) sauf `SENTRY_PII=1`. *Crash reporting for the RIP server and the Cloud platform, off
+  unless `SENTRY_DSN` is set; no personal data unless `SENTRY_PII=1`.*
 - **Cloud E-KO RIP en cinq langues.** Le portail platform.e-ko.rip, ses e-mails et la bulle du
   support s'affichent en français, anglais, espagnol, italien ou allemand : langue du navigateur
   au premier passage, sélecteur FR · EN · ES · IT · DE au pied des pages, choix gardé sur le
