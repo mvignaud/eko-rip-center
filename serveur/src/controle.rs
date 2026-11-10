@@ -2,7 +2,7 @@
 //! quand même ; l'opérateur décide). Polices non incorporées (Ghostscript en substitue
 //! une autre), images trop peu définies à leur taille imprimée.
 
-use lopdf::{Dictionary, Document, Object, content::Content};
+use lopdf::{Dictionary, Document, Object, Stream, content::Content};
 use serde::{Deserialize, Serialize};
 
 /// Sous cette définition effective (pixels par pouce imprimé), une image est signalée.
@@ -21,6 +21,62 @@ pub struct Alerte {
     pub detail: String,
 }
 
+/// Une impossibilité de contrôle n'est jamais une absence de défaut détecté.
+pub fn impossible(cause: &str) -> Alerte {
+    Alerte { code: "precontrole_impossible".into(), page: None, detail: cause.into() }
+}
+
+fn contenu_flux(flux: &Stream) -> Result<Vec<u8>, &'static str> {
+    if flux.dict.has(b"Filter") {
+        flux.filters().map_err(|_| "filtre_invalide")?;
+    }
+    flux.get_plain_content().map_err(|_| "flux_illisible")
+}
+
+/// Lire tous les flux annoncés : le lecteur permissif de lopdf en omet certains
+/// en erreur, ce qui ferait passer une page partiellement lue pour saine.
+fn contenu_page(doc: &Document, id: lopdf::ObjectId) -> Result<Vec<u8>, &'static str> {
+    let page = doc.get_dictionary(id).map_err(|_| "page_illisible")?;
+    let Ok(contenu) = page.get(b"Contents") else { return Ok(vec![]) };
+    match deref(doc, contenu) {
+        Object::Null => Ok(vec![]),
+        Object::Stream(flux) => contenu_flux(flux),
+        Object::Array(flux) => {
+            let mut sortie = vec![];
+            for o in flux {
+                sortie.extend(contenu_flux(deref(doc, o).as_stream().map_err(|_| "contenu_invalide")?)?);
+                sortie.push(b'\n');
+            }
+            Ok(sortie)
+        }
+        _ => Err("contenu_invalide"),
+    }
+}
+
+/// /Resources est héritable et peut être un dictionnaire direct ou une
+/// référence, même sur un nœud Pages. Le jeu des parents vus arrête les cycles.
+fn ressources_page(doc: &Document, id: lopdf::ObjectId) -> Result<Option<&Dictionary>, &'static str> {
+    let mut parent = Some(id);
+    let mut vus = std::collections::BTreeSet::new();
+    while let Some(id) = parent {
+        if vus.len() >= 256 { return Err("profondeur_ressources") }
+        if !vus.insert(id) { return Err("ressources_page_invalides") }
+        let d = doc.get_dictionary(id).map_err(|_| "ressources_page_invalides")?;
+        if let Ok(o) = d.get(b"Resources") {
+            match deref(doc, o) {
+                Object::Null => {},
+                Object::Dictionary(r) => return Ok(Some(r)),
+                _ => return Err("ressources_page_invalides"),
+            }
+        }
+        parent = match d.get(b"Parent").ok() {
+            Some(Object::Null) | None => None,
+            Some(o) => Some(o.as_reference().map_err(|_| "ressources_page_invalides")?),
+        };
+    }
+    Ok(None)
+}
+
 fn deref<'d>(doc: &'d Document, o: &'d Object) -> &'d Object {
     doc.dereference(o).map(|(_, o)| o).unwrap_or(o)
 }
@@ -31,11 +87,14 @@ fn produit(m: &Matrice, n: &Matrice) -> Matrice {
     [m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3], m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3], m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5]]
 }
 
-fn matrice(o: Option<&Object>) -> Matrice {
-    o.and_then(|o| o.as_array().ok())
-        .map(|a| a.iter().filter_map(|v| v.as_float().ok()).map(f64::from).collect::<Vec<_>>())
-        .filter(|v| v.len() == 6)
-        .map_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0], |v| [v[0], v[1], v[2], v[3], v[4], v[5]])
+fn matrice(o: Option<&Object>) -> Result<Matrice, &'static str> {
+    let Some(o) = o else { return Ok([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]) };
+    let a = o.as_array().map_err(|_| "matrice_invalide")?;
+    let v = a.iter().map(|v| v.as_float().map(f64::from)).collect::<Result<Vec<_>, _>>().map_err(|_| "matrice_invalide")?;
+    if v.len() != 6 || !v.iter().all(|n| n.is_finite()) {
+        return Err("matrice_invalide");
+    }
+    Ok([v[0], v[1], v[2], v[3], v[4], v[5]])
 }
 
 /// Définition effective d'une image de `largeur` × `hauteur` px peinte dans le carré unité
@@ -49,11 +108,11 @@ fn mesurer(nom: &str, largeur: f64, hauteur: f64, ctm: &Matrice, sortie: &mut Ve
 
 /// Plus petite définition effective de chaque image peinte dans un contenu (formulaires
 /// compris) : l'image occupe le carré unité transformé par la matrice courante.
-fn images(doc: &Document, contenu: &[u8], ressources: Option<&Dictionary>, ctm: Matrice, profondeur: u32, sortie: &mut Vec<(String, f64)>) {
+fn images(doc: &Document, contenu: &[u8], ressources: Option<&Dictionary>, ctm: Matrice, profondeur: u32, sortie: &mut Vec<(String, f64)>) -> Result<(), &'static str> {
     if profondeur > 20 {
-        return;
+        return Err("profondeur_formulaire");
     }
-    let Ok(ops) = Content::decode(contenu) else { return };
+    let ops = Content::decode_strict(contenu).map_err(|_| "contenu_indecodable")?;
     let mut ctm = ctm;
     let mut pile = vec![];
     for op in ops.operations {
@@ -62,37 +121,46 @@ fn images(doc: &Document, contenu: &[u8], ressources: Option<&Dictionary>, ctm: 
             "Q" => ctm = pile.pop().unwrap_or(ctm),
             "cm" => {
                 let n: Vec<f64> = op.operands.iter().filter_map(|o| o.as_float().ok()).map(f64::from).collect();
-                if n.len() == 6 {
-                    ctm = produit(&[n[0], n[1], n[2], n[3], n[4], n[5]], &ctm);
+                if op.operands.len() != 6 || n.len() != 6 || !n.iter().all(|v| v.is_finite()) {
+                    return Err("matrice_invalide");
                 }
+                ctm = produit(&[n[0], n[1], n[2], n[3], n[4], n[5]], &ctm);
             }
             // Image en ligne (BI … ID … EI) : clés abrégées W et H.
             "BI" => {
                 if let Some(Object::Stream(im)) = op.operands.first() {
                     let cle = |court: &[u8], long: &[u8]| im.dict.get(court).or_else(|_| im.dict.get(long)).and_then(Object::as_i64).unwrap_or(0) as f64;
-                    mesurer("image en ligne", cle(b"W", b"Width"), cle(b"H", b"Height"), &ctm, sortie);
+                    let (l, h) = (cle(b"W", b"Width"), cle(b"H", b"Height"));
+                    if l <= 0.0 || h <= 0.0 { return Err("dimensions_image_invalides") }
+                    mesurer("image en ligne", l, h, &ctm, sortie);
                 }
             }
             "Do" => {
-                let Some(nom) = op.operands.first().and_then(|o| o.as_name().ok()) else { continue };
-                let Some(xobjets) = ressources.and_then(|r| r.get(b"XObject").ok()).and_then(|x| deref(doc, x).as_dict().ok()) else { continue };
-                let Ok(flux) = xobjets.get(nom).map(|o| deref(doc, o)).and_then(Object::as_stream) else { continue };
+                let nom = op.operands.first().and_then(|o| o.as_name().ok()).ok_or("objet_sans_nom")?;
+                let xobjets = ressources.and_then(|r| r.get(b"XObject").ok()).and_then(|x| deref(doc, x).as_dict().ok()).ok_or("ressources_objet_invalides")?;
+                let flux = xobjets.get(nom).map(|o| deref(doc, o)).and_then(Object::as_stream).map_err(|_| "objet_illisible")?;
                 match flux.dict.get(b"Subtype").and_then(Object::as_name).ok() {
                     Some(b"Image") => {
                         let dim = |cle: &[u8]| flux.dict.get(cle).and_then(Object::as_i64).unwrap_or(0) as f64;
-                        mesurer(&String::from_utf8_lossy(nom), dim(b"Width"), dim(b"Height"), &ctm, sortie);
+                        let (l, h) = (dim(b"Width"), dim(b"Height"));
+                        if l <= 0.0 || h <= 0.0 { return Err("dimensions_image_invalides") }
+                        mesurer(&String::from_utf8_lossy(nom), l, h, &ctm, sortie);
                     }
                     Some(b"Form") => {
-                        let contenu = flux.decompressed_content().unwrap_or_else(|_| flux.content.clone());
-                        let res = flux.dict.get(b"Resources").ok().and_then(|o| deref(doc, o).as_dict().ok()).or(ressources);
-                        images(doc, &contenu, res, produit(&matrice(flux.dict.get(b"Matrix").ok()), &ctm), profondeur + 1, sortie);
+                        let contenu = contenu_flux(flux)?;
+                        let res = match flux.dict.get(b"Resources").ok() {
+                            Some(o) if !matches!(deref(doc, o), Object::Null) => Some(deref(doc, o).as_dict().map_err(|_| "ressources_formulaire_invalides")?),
+                            _ => ressources,
+                        };
+                        images(doc, &contenu, res, produit(&matrice(flux.dict.get(b"Matrix").ok().map(|o| deref(doc, o)))?, &ctm), profondeur + 1, sortie)?;
                     }
-                    _ => {}
+                    _ => return Err("type_objet_inconnu"),
                 }
             }
             _ => {}
         }
     }
+    Ok(())
 }
 
 /// Les 14 polices de base du PDF : Ghostscript les remplace par des équivalentes de mêmes
@@ -109,7 +177,10 @@ pub fn polices_manquantes(alertes: &[Alerte]) -> Vec<String> {
 }
 
 pub fn verifier(pdf: &[u8]) -> Vec<Alerte> {
-    let Ok(doc) = Document::load_mem(pdf) else { return vec![] };
+    let Ok(doc) = Document::load_mem(pdf) else { return vec![impossible("pdf_illisible")] };
+    if doc.get_pages().is_empty() {
+        return vec![impossible("aucune_page")];
+    }
     let mut alertes = vec![];
 
     // Polices : un descripteur sans fichier de police est une police non incorporée.
@@ -137,13 +208,14 @@ pub fn verifier(pdf: &[u8]) -> Vec<Alerte> {
     alertes.extend(polices.into_iter().map(|nom| Alerte { code: "police_non_incorporee".into(), page: None, detail: sans_prefixe(nom) }));
 
     for (i, (_, id)) in doc.get_pages().into_iter().enumerate() {
-        let ressources = match doc.get_page_resources(id) {
-            Ok((Some(d), _)) => Some(d),
-            Ok((None, ids)) => ids.first().and_then(|r| doc.get_dictionary(*r).ok()),
-            Err(_) => None,
-        };
         let mut trouvees = vec![];
-        images(&doc, &doc.get_page_content(id), ressources, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], 0, &mut trouvees);
+        let resultat = (|| {
+            let ressources = ressources_page(&doc, id)?;
+            images(&doc, &contenu_page(&doc, id)?, ressources, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], 0, &mut trouvees)
+        })();
+        if let Err(cause) = resultat {
+            alertes.push(Alerte { code: "precontrole_incomplet".into(), page: Some(i + 1), detail: cause.into() });
+        }
         if let Some((nom, ppi)) = trouvees.into_iter().filter(|(_, p)| *p < PPI_MIN).min_by(|a, b| a.1.total_cmp(&b.1)) {
             alertes.push(Alerte { code: "image_basse_definition".into(), page: Some(i + 1), detail: format!("{nom} : {ppi:.0} ppi") });
         }
@@ -186,7 +258,135 @@ mod tests {
         assert_eq!((a[1].code.as_str(), a[1].page, a[1].detail.as_str()), ("image_basse_definition", Some(1), "Im : 20 ppi"));
         // Un PDF sans image ni texte (celui de l'imbrication) : rien à signaler.
         assert!(verifier(&crate::imbrication::tests::pdf(100.0, 100.0, "1 0 0 0", (0.0, 0.0))).is_empty());
-        assert!(verifier(b"pas un pdf").is_empty());
+        assert_eq!(verifier(b"pas un pdf"), vec![impossible("pdf_illisible")]);
+    }
+
+    #[test]
+    fn precontrole_partiel_conserve_les_alertes_deja_connues() {
+        let mut doc = Document::load_mem(&pdf_a_risques()).unwrap();
+        let page = *doc.get_pages().get(&1).unwrap();
+        let contenu = doc.get_page_contents(page)[0];
+        doc.get_object_mut(contenu).unwrap().as_stream_mut().unwrap().content.extend_from_slice(b" /Absent Do");
+        let mut pdf = vec![];
+        doc.save_to(&mut pdf).unwrap();
+        let alertes = verifier(&pdf);
+        assert!(alertes.iter().any(|a| a.code == "police_non_incorporee"));
+        assert!(alertes.iter().any(|a| a.code == "image_basse_definition"));
+        assert!(alertes.iter().any(|a| a.code == "precontrole_incomplet" && a.page == Some(1) && a.detail == "objet_illisible"));
+    }
+
+    #[test]
+    fn precontrole_signale_contenus_et_filtres_illisibles() {
+        for cas in 0..4 {
+            let mut doc = Document::load_mem(&pdf_a_risques()).unwrap();
+            let page = *doc.get_pages().get(&1).unwrap();
+            let contenu = doc.get_page_contents(page)[0];
+            match cas {
+                0 => doc.get_object_mut(contenu).unwrap().as_stream_mut().unwrap().content = b"(".to_vec(),
+                1 => doc.get_object_mut(contenu).unwrap().as_stream_mut().unwrap().dict.set("Filter", "FiltreInconnu"),
+                2 => doc.get_object_mut(contenu).unwrap().as_stream_mut().unwrap().dict.set("Filter", 42),
+                _ => doc.get_dictionary_mut(page).unwrap().set("Contents", Object::Reference((9999, 0))),
+            }
+            let mut pdf = vec![];
+            doc.save_to(&mut pdf).unwrap();
+            let alertes = verifier(&pdf);
+            assert!(alertes.iter().any(|a| a.code == "precontrole_incomplet" && a.page == Some(1)), "cas {cas} : {alertes:?}");
+        }
+    }
+
+    #[test]
+    fn precontrole_formulaire_cyclique_est_signale_sans_boucle() {
+        let mut doc = Document::load_mem(&pdf_a_risques()).unwrap();
+        let formulaire = doc.objects.iter().find(|(_, o)| o.as_stream().is_ok_and(|s| s.dict.get(b"Subtype").and_then(Object::as_name).ok() == Some(b"Form"))).unwrap().0.to_owned();
+        let flux = doc.get_object_mut(formulaire).unwrap().as_stream_mut().unwrap();
+        flux.content = b"/Fo Do".to_vec();
+        flux.dict.set("Resources", dictionary! { "XObject" => dictionary! { "Fo" => formulaire } });
+        let mut pdf = vec![];
+        doc.save_to(&mut pdf).unwrap();
+        assert!(verifier(&pdf).iter().any(|a| a.code == "precontrole_incomplet" && a.detail == "profondeur_formulaire"));
+    }
+
+    #[test]
+    fn precontrole_images_et_transformations_non_mesurables_sont_signalees() {
+        for cas in 0..4 {
+            let mut doc = Document::load_mem(&pdf_a_risques()).unwrap();
+            let image = *doc.objects.iter().find(|(_, o)| o.as_stream().is_ok_and(|s| s.dict.get(b"Subtype").and_then(Object::as_name).ok() == Some(b"Image"))).unwrap().0;
+            let form = *doc.objects.iter().find(|(_, o)| o.as_stream().is_ok_and(|s| s.dict.get(b"Subtype").and_then(Object::as_name).ok() == Some(b"Form"))).unwrap().0;
+            match cas {
+                0 => { doc.get_object_mut(image).unwrap().as_stream_mut().unwrap().dict.remove(b"Width"); },
+                1 => doc.get_object_mut(image).unwrap().as_stream_mut().unwrap().dict.set("Subtype", "Inconnu"),
+                2 => doc.get_object_mut(form).unwrap().as_stream_mut().unwrap().dict.set("Matrix", vec![1.into(), 0.into()]),
+                _ => doc.get_object_mut(form).unwrap().as_stream_mut().unwrap().content = b"1 0 cm /Im Do".to_vec(),
+            }
+            let mut pdf = vec![];
+            doc.save_to(&mut pdf).unwrap();
+            assert!(verifier(&pdf).iter().any(|a| a.code == "precontrole_incomplet"), "cas {cas}");
+        }
+    }
+
+    #[test]
+    fn precontrole_continue_apres_une_page_incomplete() {
+        let mut doc = Document::load_mem(&pdf_a_risques()).unwrap();
+        let page = *doc.get_pages().get(&1).unwrap();
+        let copie = doc.get_dictionary(page).unwrap().clone();
+        let parent = copie.get(b"Parent").unwrap().as_reference().unwrap();
+        let seconde = doc.add_object(copie);
+        let mauvais = doc.add_object(Stream::new(dictionary! {}, b"(".to_vec()));
+        doc.get_dictionary_mut(page).unwrap().set("Contents", mauvais);
+        doc.get_dictionary_mut(parent).unwrap().set("Kids", vec![Object::Reference(page), Object::Reference(seconde)]);
+        doc.get_dictionary_mut(parent).unwrap().set("Count", 2);
+        let mut pdf = vec![];
+        doc.save_to(&mut pdf).unwrap();
+        let alertes = verifier(&pdf);
+        assert!(alertes.iter().any(|a| a.code == "precontrole_incomplet" && a.page == Some(1)));
+        assert!(alertes.iter().any(|a| a.code == "image_basse_definition" && a.page == Some(2)));
+    }
+
+    #[test]
+    fn precontrole_flux_multiples_sains_et_reference_manquante() {
+        let mut doc = Document::load_mem(&pdf_a_risques()).unwrap();
+        let page = *doc.get_pages().get(&1).unwrap();
+        let suite = doc.get_page_contents(page)[0];
+        let debut = doc.add_object(Stream::new(dictionary! {}, b"q".to_vec()));
+        doc.get_object_mut(suite).unwrap().as_stream_mut().unwrap().content.extend_from_slice(b" Q");
+        doc.get_dictionary_mut(page).unwrap().set("Contents", vec![Object::Reference(debut), Object::Reference(suite)]);
+        let mut pdf = vec![];
+        doc.save_to(&mut pdf).unwrap();
+        let alertes = verifier(&pdf);
+        assert_eq!(alertes.len(), 2, "{alertes:?}");
+        assert!(alertes.iter().all(|a| !a.code.starts_with("precontrole_")));
+        doc.get_dictionary_mut(page).unwrap().set("Contents", vec![Object::Reference(debut), Object::Reference((9999, 0))]);
+        pdf.clear();
+        doc.save_to(&mut pdf).unwrap();
+        assert!(verifier(&pdf).iter().any(|a| a.code == "precontrole_incomplet" && a.page == Some(1)));
+    }
+
+    #[test]
+    fn precontrole_ressources_heritees_directes_et_indirectes() {
+        let attendu = verifier(&pdf_a_risques());
+        assert_eq!(attendu.len(), 2);
+        for indirect in [false, true] {
+            let mut doc = Document::load_mem(&pdf_a_risques()).unwrap();
+            let page = *doc.get_pages().get(&1).unwrap();
+            let d = doc.get_dictionary_mut(page).unwrap();
+            let parent = d.get(b"Parent").unwrap().as_reference().unwrap();
+            let ressources = d.remove(b"Resources").unwrap();
+            let ressources = if indirect { Object::Reference(doc.add_object(ressources)) } else { ressources };
+            doc.get_dictionary_mut(parent).unwrap().set("Resources", ressources);
+            let mut pdf = vec![];
+            doc.save_to(&mut pdf).unwrap();
+            assert_eq!(verifier(&pdf), attendu, "héritage indirect : {indirect}");
+        }
+    }
+
+    #[test]
+    fn precontrole_page_blanche_est_un_controle_reussi() {
+        let mut doc = Document::load_mem(&crate::imbrication::tests::pdf(100.0, 100.0, "1 0 0 0", (0.0, 0.0))).unwrap();
+        let page = *doc.get_pages().get(&1).unwrap();
+        doc.get_dictionary_mut(page).unwrap().remove(b"Contents");
+        let mut pdf = vec![];
+        doc.save_to(&mut pdf).unwrap();
+        assert!(verifier(&pdf).is_empty());
     }
 
     /// Image en ligne (BI … EI) de 4 × 4 px étirée sur 200 × 100 pt, comme l'écrit Ghostscript.
