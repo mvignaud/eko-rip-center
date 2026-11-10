@@ -301,6 +301,8 @@ struct Etat {
     config: Config,
     // ponytail: un seul rendu à la fois sur le serveur ; un sémaphore par machine quand
     // plusieurs imprimantes tourneront en parallèle.
+    /// Une préparation lourde à la fois (imports et rééditions), avant le rendu.
+    preparation: Arc<Semaphore>,
     rendu: Semaphore,
     /// File des sorties vers les machines, gardée dans `file.json` à chaque changement.
     file: std::sync::Mutex<file::File>,
@@ -312,6 +314,34 @@ struct Etat {
 }
 
 type Partage = Arc<Etat>;
+
+/// La garde survit à l'annulation de la requête tant qu'une opération bloquante tourne.
+struct Preparation {
+    garde: Arc<tokio::sync::OwnedSemaphorePermit>,
+}
+
+impl Preparation {
+    async fn nouvelle(semaphore: Arc<Semaphore>) -> Result<Self, tokio::sync::AcquireError> {
+        Ok(Self { garde: Arc::new(semaphore.acquire_owned().await?) })
+    }
+
+    async fn executer<F, T>(&self, operation: F) -> Result<T, tokio::task::JoinError>
+    where F: FnOnce() -> T + Send + 'static, T: Send + 'static {
+        let garde = self.garde.clone();
+        tokio::task::spawn_blocking(move || {
+            let _garde = garde;
+            operation()
+        }).await
+    }
+
+    async fn lire_pdf(&self, chemin: PathBuf) -> Result<Arc<Vec<u8>>, String> {
+        self.executer(move || std::fs::read(chemin).map(Arc::new)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+    }
+
+    async fn ecrire_pdf(&self, chemin: PathBuf, pdf: Arc<Vec<u8>>) -> Result<(), String> {
+        self.executer(move || std::fs::write(chemin, pdf.as_slice())).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+    }
+}
 
 fn env_ou(nom: &str, defaut: &str) -> String {
     std::env::var(nom).unwrap_or_else(|_| defaut.to_string())
@@ -375,7 +405,7 @@ async fn main() {
     }
     let etat: Partage = Arc::new(Etat {
         config,
-        rendu: Semaphore::new(1),
+        preparation: Arc::new(Semaphore::new(1)), rendu: Semaphore::new(1),
         file: std::sync::Mutex::new(file),
         reglages: tokio::sync::Mutex::new(()),
         sessions: Default::default(),
@@ -868,13 +898,15 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
     let rep = dossier(&etat.config.donnees, id);
     let mauvais = |code: &'static str, detail: Option<String>| (StatusCode::BAD_REQUEST, (code, detail));
     let interne = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, ("erreur_interne", Some(e)));
+    // Aucun gros tampon ni conversion ne commence avant l'obtention de la place.
+    let preparation = Preparation::nouvelle(etat.preparation.clone()).await.map_err(|e| interne(e.to_string()))?;
     let d = d.normaliser();
     // Image : un PDF d'une page à sa taille réelle, écrit en flux, qui remplace le fichier
     // reçu ; le travail est ensuite celui d'un PDF.
     let (format, remarques_image) = match format.image() {
         Some(g) => {
             let (src, dst) = (rep.join("source.tmp"), rep.join("source-image.pdf"));
-            let r = tokio::task::spawn_blocking(move || images::vers_pdf(&src, &dst, g)).await.map_err(|e| interne(e.to_string()))?;
+            let r = preparation.executer(move || images::vers_pdf(&src, &dst, g)).await.map_err(|e| interne(e.to_string()))?;
             let r = r.map_err(|(code, e)| if code == "erreur_interne" { interne(e) } else { mauvais(code, Some(e)) })?;
             tokio::fs::rename(rep.join("source-image.pdf"), rep.join("source.tmp")).await.map_err(|e| interne(e.to_string()))?;
             (Format::Pdf, Some(r))
@@ -892,32 +924,34 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
     // CropBox et /Rotate ramenés à la MediaBox, une fois pour toutes : le rendu et la découpe
     // voient alors la même page. Un PDF que lopdf ne lit pas reste tel quel ; la découpe
     // (qui le lit aussi) le signalera.
+    let mut pdf_prepare = None;
     if format == Format::Pdf {
         let chemin = rep.join(format.fichier());
-        let pdf = tokio::fs::read(&chemin).await.map_err(|e| interne(e.to_string()))?;
-        if let Ok(Ok(Some(normalise))) = tokio::task::spawn_blocking(move || imbrication::normaliser_pages(&pdf)).await {
-            tokio::fs::write(&chemin, normalise).await.map_err(|e| interne(e.to_string()))?;
+        let mut pdf = preparation.lire_pdf(chemin.clone()).await.map_err(&interne)?;
+        let copie = pdf.clone();
+        if let Ok(Ok(Some(normalise))) = preparation.executer(move || imbrication::normaliser_pages(&copie)).await {
+            pdf = Arc::new(normalise);
+            preparation.ecrire_pdf(chemin, pdf.clone()).await.map_err(&interne)?;
         }
+        pdf_prepare = Some(pdf);
     }
-    // Refus anticipé si le rendu ne tiendrait pas au-dessus du seuil d'espace libre.
-    if format == Format::Pdf && d.mode == Mode::Imprimer && etat.config.seuil_libre > 0 {
-        let pdf = tokio::fs::read(rep.join(format.fichier())).await.map_err(|e| interne(e.to_string()))?;
-        let surface = tokio::task::spawn_blocking(move || surface_pdf(&pdf)).await.map_err(|e| interne(e.to_string()))?;
-        let besoin = place_estimee(surface, d.dpi);
-        if let Some((_, libre)) = espace_disque(&etat.config.donnees).await
-            && libre < etat.config.seuil_libre.saturating_add(besoin)
-        {
-            return Err((StatusCode::INSUFFICIENT_STORAGE, ("espace_insuffisant", Some(format!("≈ {} Mo nécessaires, {} Mo libres, seuil {} Mo", besoin >> 20, libre >> 20, etat.config.seuil_libre >> 20)))));
+    let mut alertes = vec![];
+    if let Some(pdf) = pdf_prepare.as_ref().filter(|_| d.mode == Mode::Imprimer) {
+        // Refus anticipé si le rendu ne tiendrait pas au-dessus du seuil d'espace libre.
+        if etat.config.seuil_libre > 0 {
+            let copie = pdf.clone();
+            let surface = preparation.executer(move || surface_pdf(&copie)).await.map_err(|e| interne(e.to_string()))?;
+            let besoin = place_estimee(surface, d.dpi);
+            if let Some((_, libre)) = espace_disque(&etat.config.donnees).await
+                && libre < etat.config.seuil_libre.saturating_add(besoin)
+            {
+                return Err((StatusCode::INSUFFICIENT_STORAGE, ("espace_insuffisant", Some(format!("≈ {} Mo nécessaires, {} Mo libres, seuil {} Mo", besoin >> 20, libre >> 20, etat.config.seuil_libre >> 20)))));
+            }
         }
+        let copie = pdf.clone();
+        alertes = preparation.executer(move || controle::verifier(&copie)).await.unwrap_or_default();
     }
-    let alertes = if format == Format::Pdf && d.mode == Mode::Imprimer {
-        let pdf = tokio::fs::read(rep.join(format.fichier())).await.map_err(|e| interne(e.to_string()))?;
-        tokio::task::spawn_blocking(move || controle::verifier(&pdf)).await.unwrap_or_default()
-    } else {
-        vec![]
-    };
     let mosaique = d.mosaique.clone().filter(|_| d.mode == Mode::Imprimer && format == Format::Pdf);
-    let mut alertes = alertes;
     if let Some(r) = &remarques_image {
         if r.sans_resolution {
             alertes.push(controle::Alerte { code: "image_sans_resolution".into(), page: None, detail: format!("{} ppi · {:.0} × {:.0} mm", images::PPI_PAR_DEFAUT, r.largeur_mm, r.hauteur_mm) });
@@ -931,7 +965,7 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
     }
     let infos = infos_travail(etat, id, &nom, &d, &fiche);
     let reperage = reperage_voulu(&etat.machines.read().unwrap(), &d);
-    let tourne = construire_source(&rep, format, &Demande { mosaique: mosaique.clone(), reperage, ..d.clone() }, laize_imprimante(etat), infos).await.map_err(|(code, e)| if code == "erreur_interne" { interne(e) } else { mauvais(code, Some(e)) })?;
+    let tourne = construire_source(&rep, format, &Demande { mosaique: mosaique.clone(), reperage, ..d.clone() }, laize_imprimante(etat), infos, &preparation, pdf_prepare).await.map_err(|(code, e)| if code == "erreur_interne" { interne(e) } else { mauvais(code, Some(e)) })?;
     alertes.extend(tourne);
     let travail = Travail {
         id,
@@ -959,7 +993,7 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
 /// code de chaque page. L'original est gardé dans `source-original.pdf` dès qu'une
 /// transformation s'applique, pour pouvoir rééditer sans renvoyer le fichier. Rend les
 /// alertes de la construction (`ALERTES_CONSTRUCTION`). Erreur : (code, détail).
-async fn construire_source(rep: &std::path::Path, format: Format, d: &Demande, laize_mm: Option<f64>, infos: etiquette::Infos) -> Result<Vec<controle::Alerte>, (&'static str, String)> {
+async fn construire_source(rep: &std::path::Path, format: Format, d: &Demande, laize_mm: Option<f64>, infos: etiquette::Infos, preparation: &Preparation, pdf_prepare: Option<Arc<Vec<u8>>>) -> Result<Vec<controle::Alerte>, (&'static str, String)> {
     let interne = |e: std::io::Error| ("erreur_interne", e.to_string());
     if format != Format::Pdf {
         return Ok(vec![]);
@@ -971,15 +1005,23 @@ async fn construire_source(rep: &std::path::Path, format: Format, d: &Demande, l
         alertes.push(controle::Alerte { code: "marques_neutralisees".into(), page: None, detail: String::new() });
     }
     let a_original = tokio::fs::try_exists(&original).await.unwrap_or(false);
-    let pdf = tokio::fs::read(if a_original { &original } else { &source }).await.map_err(interne)?;
+    let pdf = match (a_original, pdf_prepare) {
+        (false, Some(pdf)) => pdf,
+        (_, fourni) => {
+            // Une réédition repart toujours de l'original ; ne pas garder le produit
+            // fourni en mémoire pendant la lecture de cet original.
+            drop(fourni);
+            preparation.lire_pdf(if a_original { original.clone() } else { source.clone() }).await.map_err(|e| ("erreur_interne", e))?
+        }
+    };
     // Rotation automatique : décidée sur la page éditée (échelle, marge…), repérage compris.
     let auto = (d.rotation_auto && d.mode == Mode::Imprimer && edition.rotation == 0 && mosaique.is_none()).then_some(laize_mm).flatten();
     let tourne = match auto {
         Some(laize) => {
             let (copie, ed) = (pdf.clone(), edition.clone());
-            tokio::task::spawn_blocking(move || -> Result<Option<controle::Alerte>, (&'static str, String)> {
-                let edite = if ed.neutre() { copie } else { edition::appliquer(&copie, &ed)? };
-                Ok(trop_large(&edite, reperage, laize))
+            preparation.executer(move || -> Result<Option<controle::Alerte>, (&'static str, String)> {
+                let edite = if ed.neutre() { None } else { Some(edition::appliquer(&copie, &ed)?) };
+                Ok(trop_large(edite.as_deref().unwrap_or(copie.as_slice()), reperage, laize))
             })
             .await
             .map_err(|e| ("erreur_interne", e.to_string()))??
@@ -1006,8 +1048,8 @@ async fn construire_source(rep: &std::path::Path, format: Format, d: &Demande, l
     if !a_original {
         tokio::fs::copy(&source, &original).await.map_err(interne)?;
     }
-    let (produit, decoupe) = tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, mosaique::Tuiles), (&'static str, String)> {
-        let pdf = if edition.neutre() { pdf } else { edition::appliquer(&pdf, &edition)? };
+    let (produit, decoupe) = preparation.executer(move || -> Result<(Vec<u8>, mosaique::Tuiles), (&'static str, String)> {
+        let pdf = if edition.neutre() { Arc::unwrap_or_clone(pdf) } else { edition::appliquer(&pdf, &edition)? };
         let (pdf, tuiles) = match mosaique {
             Some(m) => mosaique::composer(&pdf, &m)?,
             None => (pdf, vec![]),
@@ -1018,7 +1060,7 @@ async fn construire_source(rep: &std::path::Path, format: Format, d: &Demande, l
     .await
     .map_err(|e| ("erreur_interne", e.to_string()))??;
     alertes.extend(kona(&produit));
-    tokio::fs::write(&source, produit).await.map_err(interne)?;
+    preparation.ecrire_pdf(source, Arc::new(produit)).await.map_err(|e| ("erreur_interne", e))?;
     // Une mosaïque produit au moins une page : vide, il n'y en a pas.
     if !decoupe.is_empty() {
         tokio::fs::write(&tuiles, serde_json::to_vec(&decoupe).unwrap_or_default()).await.map_err(interne)?;
@@ -3198,9 +3240,13 @@ async fn importer_tons(State(etat): State<Partage>, corps: String) -> Response {
 
 /// Source refaite depuis l'original (rotation automatique comprise), puis nouveau rendu.
 async fn reconstruire(etat: &Partage, mut t: Travail) -> Response {
+    let preparation = match Preparation::nouvelle(etat.preparation.clone()).await {
+        Ok(p) => p,
+        Err(e) => return refus(StatusCode::INTERNAL_SERVER_ERROR, "erreur_interne", Some(e.to_string())),
+    };
     let infos = infos_travail(etat, t.id, &t.nom, &t.demande, &t.fiche);
     let reperage = reperage_voulu(&etat.machines.read().unwrap(), &t.demande);
-    match construire_source(&dossier(&etat.config.donnees, t.id), t.format, &Demande { reperage, ..t.demande.clone() }, laize_imprimante(etat), infos).await {
+    match construire_source(&dossier(&etat.config.donnees, t.id), t.format, &Demande { reperage, ..t.demande.clone() }, laize_imprimante(etat), infos, &preparation, None).await {
         Ok(alertes) => {
             t.alertes.retain(|a| !ALERTES_CONSTRUCTION.contains(&a.code.as_str()));
             t.alertes.extend(alertes);
@@ -4422,6 +4468,116 @@ mod tests {
         }
     }
 
+    mod preparation_fichiers {
+        use super::*;
+        use super::controle_d_acces::etat;
+
+        #[tokio::test]
+        async fn preparation_attend_avant_traitement_et_libere_apres_refus() {
+            use std::{future::Future, task::Poll};
+            let e = etat("preparation-attente");
+            let garde = e.preparation.clone().acquire_owned().await.unwrap();
+            let id = Uuid::new_v4();
+            // SVG + impression est refusé immédiatement après l'acquisition : un
+            // seul poll permet d'éprouver l'attente sans délai ni gros fichier.
+            let mut a = Box::pin(creer_travail(&e, id, "a.svg".into(), Format::Svg, Demande::default()));
+            let mut b = Box::pin(creer_travail(&e, Uuid::new_v4(), "b.svg".into(), Format::Svg, Demande::default()));
+            std::future::poll_fn(|cx| {
+                assert!(a.as_mut().poll(cx).is_pending());
+                assert!(b.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            }).await;
+            drop(garde);
+            for resultat in [a.await, b.await] {
+                assert!(matches!(resultat, Err((StatusCode::BAD_REQUEST, ("svg_decoupe_seulement", _)))));
+            }
+            assert_eq!(e.preparation.available_permits(), 1);
+            std::fs::remove_dir_all(&e.config.donnees).unwrap();
+        }
+
+        #[tokio::test]
+        async fn preparation_annulee_garde_sa_place_jusqu_a_la_fin_du_thread() {
+            let semaphore = Arc::new(Semaphore::new(1));
+            let preparation = Preparation::nouvelle(semaphore.clone()).await.unwrap();
+            let (debut, commence) = tokio::sync::oneshot::channel();
+            let (liberer, attendre) = std::sync::mpsc::channel();
+            let travail = tokio::spawn(async move {
+                preparation.executer(move || {
+                    let _ = debut.send(());
+                    attendre.recv().unwrap();
+                }).await
+            });
+            commence.await.unwrap();
+            travail.abort();
+            assert!(travail.await.unwrap_err().is_cancelled());
+            let refuse = semaphore.clone().try_acquire_owned().is_err();
+            // Toujours libérer le thread avant l'assertion, même si la mutation
+            // a rendu une place trop tôt : pas de test bloqué à la fermeture.
+            liberer.send(()).unwrap();
+            assert!(refuse, "une requête annulée ne libère pas une préparation encore en cours");
+            let suivant = tokio::time::timeout(Duration::from_secs(2), Preparation::nouvelle(semaphore.clone())).await.unwrap().unwrap();
+            drop(suivant);
+            assert_eq!(semaphore.available_permits(), 1);
+        }
+
+        #[tokio::test]
+        async fn preparation_en_echec_reste_reutilisable_sans_perdre_le_tampon() {
+            let semaphore = Arc::new(Semaphore::new(1));
+            let preparation = Preparation::nouvelle(semaphore.clone()).await.unwrap();
+            let pdf = Arc::new(vec![1_u8, 2, 3]);
+            let copie = pdf.clone();
+            let resultat = preparation.executer(move || -> () {
+                assert_eq!(copie.as_slice(), &[1, 2, 3]);
+                panic!("échec bloquant volontaire");
+            }).await;
+            assert!(resultat.unwrap_err().is_panic());
+            assert_eq!(pdf.as_slice(), &[1, 2, 3]);
+            assert_eq!(semaphore.available_permits(), 0, "la préparation possède encore sa garde");
+            assert!(preparation.lire_pdf(PathBuf::from("/chemin-inexistant-eko-rip/test.pdf")).await.is_err());
+            drop(preparation);
+            let suivant = Preparation::nouvelle(semaphore.clone()).await.unwrap();
+            assert_eq!(suivant.executer(|| 42).await.unwrap(), 42);
+        }
+
+        #[tokio::test]
+        async fn preparation_reutilise_le_pdf_fourni_et_priorise_l_original() {
+            let e = etat("preparation-tampon");
+            let rep = dossier(&e.config.donnees, Uuid::new_v4());
+            std::fs::create_dir_all(&rep).unwrap();
+            let preparation = Preparation::nouvelle(e.preparation.clone()).await.unwrap();
+            let mm = imbrication::PT_PAR_MM;
+            let pdf = Arc::new(imbrication::tests::pdf(100.0 * mm, 50.0 * mm, "1 0 0 0", (0.0, 0.0)));
+            let d = Demande { rotation_auto: false, reperage: reperage::Reperage::CadreCode, ..Default::default() };
+            let infos = || infos_travail(&e, Uuid::new_v4(), "x.pdf", &d, &Fiche::default());
+            // Aucun fichier source sur disque : les alertes doivent venir du tampon fourni.
+            let alertes = construire_source(&rep, Format::Pdf, &d, None, infos(), &preparation, Some(pdf.clone())).await.unwrap();
+            assert_eq!(alertes[0].detail, "100 × 50 mm");
+            let original = imbrication::tests::pdf(300.0 * mm, 100.0 * mm, "1 0 0 0", (0.0, 0.0));
+            std::fs::write(rep.join("source-original.pdf"), &original).unwrap();
+            let alertes = construire_source(&rep, Format::Pdf, &d, None, infos(), &preparation, Some(pdf)).await.unwrap();
+            assert_eq!(alertes[0].detail, "300 × 100 mm", "une réédition ne repart pas du produit préparé");
+            assert_eq!(std::fs::read(rep.join("source.pdf")).unwrap(), original);
+            std::fs::remove_dir_all(&e.config.donnees).unwrap();
+        }
+
+        #[tokio::test]
+        async fn preparation_reutilise_les_octets_normalises_avant_edition() {
+            use lopdf::{Document, Object};
+            let e = etat("preparation-normalisee");
+            let mut doc = Document::load_mem(&imbrication::tests::pdf(200.0, 100.0, "1 0 0 0", (0.0, 0.0))).unwrap();
+            let page = *doc.get_pages().get(&1).unwrap();
+            doc.get_dictionary_mut(page).unwrap().set("CropBox", Object::Array(vec![0.into(), 0.into(), 100.into(), 50.into()]));
+            let mut source = vec![];
+            doc.save_to(&mut source).unwrap();
+            let d = Demande { dpi: 36, rotation_auto: false, edition: edition::Edition { echelle: 2.0, ..Default::default() }, ..Default::default() };
+            let t = super::regression_geometrie::rendre(&e, source, d).await;
+            let produit = std::fs::read(dossier(&e.config.donnees, t.id).join("source.pdf")).unwrap();
+            assert_eq!(imbrication::taille_page(&produit, 1).unwrap(), imbrication::Taille { largeur: 200.0, hauteur: 100.0 }, "édition depuis la CropBox normalisée, pas depuis les anciennes dimensions");
+            assert_eq!(e.preparation.available_permits(), 1);
+            std::fs::remove_dir_all(&e.config.donnees).unwrap();
+        }
+    }
+
     mod controle_d_acces {
         use super::*;
         use axum::body::Body;
@@ -4446,7 +4602,7 @@ mod tests {
                 acces_navigateur: false,
             };
             let machines = std::sync::RwLock::new(machines::catalogue_initial(&config.plotter, &config.plotter_stty, None));
-            Arc::new(Etat { config, rendu: Semaphore::new(1), file: Default::default(), reglages: Default::default(), sessions: Default::default(), machines })
+            Arc::new(Etat { config, preparation: Arc::new(Semaphore::new(1)), rendu: Semaphore::new(1), file: Default::default(), reglages: Default::default(), sessions: Default::default(), machines })
         }
 
         pub(super) async fn appel(e: &Partage, methode: &str, uri: &str, cookie: Option<&str>, corps: Option<serde_json::Value>) -> Response {
@@ -4717,7 +4873,7 @@ mod tests {
             let e = etat("seuil");
             let mut config = e.config.clone();
             config.seuil_libre = u64::MAX / 2;
-            let e2: Partage = Arc::new(Etat { config, rendu: Semaphore::new(1), file: Default::default(), reglages: Default::default(), sessions: Default::default(), machines: std::sync::RwLock::new(e.machines.read().unwrap().clone()) });
+            let e2: Partage = Arc::new(Etat { config, preparation: Arc::new(Semaphore::new(1)), rendu: Semaphore::new(1), file: Default::default(), reglages: Default::default(), sessions: Default::default(), machines: std::sync::RwLock::new(e.machines.read().unwrap().clone()) });
             let id = Uuid::new_v4();
             let rep = dossier(&e2.config.donnees, id);
             std::fs::create_dir_all(&rep).unwrap();
@@ -6548,7 +6704,7 @@ mod tests {
         /// Le serveur relu depuis son dossier de données, comme après un redémarrage.
         fn redemarrer(e: &Partage) -> Partage {
             let machines = machines::lire(&e.config.donnees).unwrap_or_else(|| e.machines.read().unwrap().clone());
-            Arc::new(Etat { config: e.config.clone(), rendu: Semaphore::new(1), file: std::sync::Mutex::new(file::File::lire(&e.config.donnees)), reglages: Default::default(), sessions: Default::default(), machines: std::sync::RwLock::new(machines) })
+            Arc::new(Etat { config: e.config.clone(), preparation: Arc::new(Semaphore::new(1)), rendu: Semaphore::new(1), file: std::sync::Mutex::new(file::File::lire(&e.config.donnees)), reglages: Default::default(), sessions: Default::default(), machines: std::sync::RwLock::new(machines) })
         }
 
         pub(super) async fn json(r: Response) -> serde_json::Value {
