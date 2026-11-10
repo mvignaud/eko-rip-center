@@ -243,6 +243,10 @@ Click a row to open its job in the inspector:
 embedded (another one will be used at rendering: outline the text or embed the font) and
 images under 100 ppi at their printed size. The cut preflight adds its own (see
 [Cutting](#cutting)). The job still goes through: the operator decides.
+If preflight cannot read the PDF or its task is interrupted, a persistent warning says
+that preflight could not be completed. A page that cannot be fully checked gets an
+"Incomplete preflight" warning with its page number. Other warnings are kept: a missing
+result does not mean that preflight succeeded.
 
 **Job ticket** (inspector, folded under its title, with its summary): **Order no.**,
 **Customer**, **Company**, **Quantity due**, **Due date** (tick box, then the date),

@@ -21,6 +21,16 @@ Reprise de l’ebauche existante ; son checkout d’origine est preserve.
 - [x] Conserver les ecritures sans copie complete du tampon partage et retirer la copie de rotation.
 - [x] Tester attente avant traitement, erreurs liberant le permis, annulation, normalisation et original prioritaire.
 - [x] Mesurer lectures/copies/concurrence, contre-epreuves, suite serveur complete, clippy, revue et preuve.
-- [ ] Validation avant point 6 ; erreurs de precontrole et politique actuelle conservees pour ce lot.
+- [x] Point 5 valide ; point 6 autorise par l’utilisateur.
 
 Preuve lot 5 : tasks/preuve-preparation-memoire.md ; suite serveur 259 reussites, 2 ignores ; cinq mutations detectees et revue conforme.
+
+## Lot 6 - Precontrole explicite
+
+Base : point 5 valide, commit 4362bc2 ; branche codex/rip-precontrole-explicite.
+- [x] Examiner chargement PDF, tache bloquante et erreurs partielles de contenu.
+- [x] Ajouter alertes non bloquantes pour impossibilite globale et pages incompletes, en conservant les alertes connues.
+- [x] Recuperer explicitement les erreurs de tache, journaliser avec le travail et conserver dans job.json.
+- [x] Traduire FR/EN et documenter ; verifier syntaxe, doublons et affichage local.
+- [x] Tests, contre-epreuves, suite serveur complete, clippy et relecture independante.
+- [x] Preuve ecrite ; aucune fusion, release ou intervention atelier.

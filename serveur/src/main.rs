@@ -953,7 +953,10 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
             }
         }
         let copie = pdf.clone();
-        alertes = preparation.executer(move || controle::verifier(&copie)).await.unwrap_or_default();
+        alertes = resultat_precontrole(preparation.executer(move || controle::verifier(&copie)).await);
+        for a in alertes.iter().filter(|a| a.code.starts_with("precontrole_")) {
+            eprintln!("travail {id} : {} (page {:?}) : {}", a.code, a.page, a.detail);
+        }
     }
     let mosaique = d.mosaique.clone().filter(|_| d.mode == Mode::Imprimer && format == Format::Pdf);
     if let Some(r) = &remarques_image {
@@ -991,6 +994,12 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
     ecrire(&etat.config.donnees, &travail).map_err(|e| interne(e.to_string()))?;
     tokio::spawn(traiter(etat.clone(), travail.clone()));
     Ok(travail)
+}
+
+/// Un échec du thread de contrôle reste une alerte explicite, jamais un faux
+/// résultat vide. Le rendu conserve son propre traitement des erreurs du PDF.
+fn resultat_precontrole(resultat: Result<Vec<controle::Alerte>, tokio::task::JoinError>) -> Vec<controle::Alerte> {
+    resultat.unwrap_or_else(|_| vec![controle::impossible("tache_interrompue")])
 }
 
 /// `source.pdf` à rendre, depuis l'original : édition rapide, mosaïque, puis étiquette et
@@ -4504,6 +4513,29 @@ mod tests {
                 assert!(matches!(resultat, Err((StatusCode::BAD_REQUEST, ("svg_decoupe_seulement", _)))));
             }
             assert_eq!(e.preparation.available_permits(), 1);
+            std::fs::remove_dir_all(&e.config.donnees).unwrap();
+        }
+
+        #[tokio::test]
+        async fn precontrole_panique_et_pdf_illisible_restent_signales() {
+            let e = etat("precontrole-explicite");
+            let preparation = Preparation::nouvelle(e.preparation.clone()).await.unwrap();
+            let resultat = preparation.executer::<_, Vec<controle::Alerte>>(|| panic!("panne de controle simulee")).await;
+            let alertes = resultat_precontrole(resultat);
+            assert_eq!(alertes, vec![controle::impossible("tache_interrompue")]);
+            drop(preparation);
+            assert_eq!(e.preparation.available_permits(), 1);
+            assert!(resultat_precontrole(Ok(vec![])).is_empty(), "un contrôle réussi sans alerte reste vide");
+            let id = Uuid::new_v4();
+            let rep = dossier(&e.config.donnees, id);
+            std::fs::create_dir_all(&rep).unwrap();
+            std::fs::write(rep.join("source.tmp"), b"%PDF-1.4\nfichier illisible\n%%EOF").unwrap();
+            // Rendu retenu : le précontrôle ne refuse pas le travail, et sa
+            // propre erreur est déjà conservée dans job.json.
+            let _rendu = e.rendu.acquire().await.unwrap();
+            let t = creer_travail(&e, id, "incomplet.pdf".into(), Format::Pdf, Demande::default()).await.unwrap();
+            assert!(t.alertes.iter().any(|a| a.code == "precontrole_impossible" && a.detail == "pdf_illisible"));
+            assert_eq!(lire_travail(&e.config.donnees, id).unwrap().alertes, t.alertes);
             std::fs::remove_dir_all(&e.config.donnees).unwrap();
         }
 
