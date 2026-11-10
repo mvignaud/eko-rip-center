@@ -1311,6 +1311,8 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
     } else {
         eprintln!("dossier surveillé : {} en erreur, espace insuffisant : {}", travail.nom, travail.erreur.as_deref().unwrap_or_default());
     }
+    // La place de préparation est rendue avant les pages suivantes : chacune la reprend.
+    drop(preparation);
     for (nom_page, pdf) in autres_pages {
         let id = Uuid::new_v4();
         let rep_page = dossier(&etat.config.donnees, id);
@@ -6146,7 +6148,7 @@ mod tests {
             std::fs::write(rep.join("source.tmp"), b"%PDF-1.4\nfichier illisible\n%%EOF").unwrap();
             // Rendu retenu : le précontrôle ne refuse pas le travail, et sa
             // propre erreur est déjà conservée dans job.json.
-            let _rendu = e.rendu.acquire().await.unwrap();
+            let _rendu = e.rendu.attendre(e.rendu.inscrire(false)).await;
             let t = creer_travail(&e, id, "incomplet.pdf".into(), Format::Pdf, Demande::default()).await.unwrap();
             assert!(t.alertes.iter().any(|a| a.code == "precontrole_impossible" && a.detail == "pdf_illisible"));
             assert_eq!(lire_travail(&e.config.donnees, id).unwrap().alertes, t.alertes);
