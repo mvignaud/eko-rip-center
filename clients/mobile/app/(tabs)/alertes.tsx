@@ -43,10 +43,10 @@ export default function Alertes() {
       renderItem={({ item: e }) => (
         <Carte style={{ marginBottom: 8, borderLeftWidth: 4, borderLeftColor: couleur(e) }}>
           <View style={styles.haut}>
-            <Text style={[styles.titre, { color: couleur(e) }]}>{evenementFr(e.titre)}</Text>
+            <Text style={[styles.titre, { color: couleur(e) }]}>{e.genre === 'alerte_machine' ? evenementFr(e.titre) : e.titre}</Text>
             {e.id > seuil && <View style={[styles.point, { backgroundColor: t.accent }]} />}
           </View>
-          {e.texte ? <Text style={[styles.texte, { color: t.texte }]}>{evenementFr(e.texte)}</Text> : null}
+          {e.texte ? <Text style={[styles.texte, { color: t.texte }]}>{e.genre === 'alerte_machine' ? evenementFr(e.texte) : e.texte}</Text> : null}
           <Text style={[styles.temps, { color: t.texteDiscret }]}>{ilYa(e.le)}</Text>
         </Carte>
       )}
