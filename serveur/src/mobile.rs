@@ -354,10 +354,10 @@ pub fn alerte_en_francais(a: &str) -> String {
     if let Some((_, fr)) = ALERTES_FR.iter().find(|(en, _)| bas.contains(en)) {
         return fr.to_string();
     }
-    if !signale_une_erreur(&bas) {
-        if let Some((_, fr)) = TRANSITOIRES_FR.iter().find(|(en, _)| bas.contains(en)) {
-            return fr.to_string();
-        }
+    if !signale_une_erreur(&bas)
+        && let Some((_, fr)) = TRANSITOIRES_FR.iter().find(|(en, _)| bas.contains(en))
+    {
+        return fr.to_string();
     }
     a.to_string()
 }
