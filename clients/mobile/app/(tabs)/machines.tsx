@@ -4,6 +4,7 @@ import { couleurEncre } from '../../src/encres';
 import { duree, ilYa, metres } from '../../src/format';
 import { useDonnees } from '../../src/hooks';
 import { Theme, useTheme } from '../../src/theme';
+import { alerteFr, alerteOrdinaire, libelleModele } from '../../src/traduction';
 import { Badge, BlocErreur, Carte, Vide } from '../../src/ui';
 
 function etatMachine(m: Machine, t: Theme): { texte: string; couleur: string } {
@@ -39,12 +40,12 @@ function CarteMachine({ m }: { m: Machine }) {
       <View style={styles.haut}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.nom, { color: t.texte }]}>{m.nom}</Text>
-          <Text style={[styles.detail, { color: t.texteDiscret }]}>{m.modele}</Text>
+          <Text style={[styles.detail, { color: t.texteDiscret }]}>{libelleModele(m.modele)}</Text>
         </View>
         <Badge texte={etat.texte} couleur={etat.couleur} />
       </View>
 
-      {m.alertes.map((a, i) => (
+      {m.alertes.filter((a) => !alerteOrdinaire(a)).map(alerteFr).map((a, i) => (
         <Text key={i} style={[styles.alerte, { color: t.erreur }]}>⚠ {a}</Text>
       ))}
 

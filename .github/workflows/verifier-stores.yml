@@ -1,0 +1,23 @@
+# Vérification avant d'annoncer une sortie : les pages publiques des stores répondent-elles ?
+# Lecture seule. À lancer après la validation d'un store, avant tout post ou changelog.
+name: Vérifier les stores
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pages publiques
+        run: |
+          ko=0
+          for u in "https://apps.apple.com/fr/app/id6829531819" "https://play.google.com/store/apps/details?id=fr.eko.rip.mobile&hl=fr" "https://e-ko.rip/app/confidentialite/"; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -L "$u")
+            echo "$code $u"
+            [ "$code" = 200 ] || ko=1
+          done
+          [ $ko = 0 ] || { echo "::warning::Au moins une page n'est pas (encore) publique : ne pas annoncer."; exit 1; }

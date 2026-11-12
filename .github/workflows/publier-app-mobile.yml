@@ -1,0 +1,93 @@
+# Publier l'app mobile E-KO RIP sans le Mac : build EAS (profil production) puis envoi aux stores.
+# Se lance à la main : GitHub > Actions > « Publier l'app mobile » > Run workflow.
+# Secrets du dépôt (Settings > Secrets and variables > Actions), jamais dans le code :
+#   EXPO_TOKEN                 jeton expo.dev du compte e-ko-dev (Account settings > Access tokens)
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8   clé d'API App Store Connect (rôle App Manager) -- optionnels : sinon EAS utilise ses identifiants enregistrés
+#   PLAY_SERVICE_ACCOUNT_JSON  compte de service Google Play (JSON complet) -- optionnel si pas d'envoi Android
+name: Publier l'app mobile
+
+on:
+  workflow_dispatch:
+    inputs:
+      plateforme:
+        description: Plateforme
+        type: choice
+        options: [all, ios, android]
+        default: all
+      piste_android:
+        description: Piste Google Play
+        type: choice
+        options: [internal, alpha, beta, production]
+        default: internal
+      vider_cache:
+        description: Vider le cache EAS (après une erreur de pods ou de dépendances)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publier-app-mobile
+  cancel-in-progress: false
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: clients/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: clients/mobile/package-lock.json
+      - run: npm ci
+
+      # Clés des stores dans des fichiers temporaires (jamais commités : le runner est jeté après).
+      - name: Clés des stores
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          umask 077
+          if [ -n "$ASC_KEY_P8" ]; then printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"; fi
+          if [ -n "$PLAY_JSON" ]; then printf '%s' "$PLAY_JSON" > "$RUNNER_TEMP/play.json"; fi
+
+      # Profil d'envoi « ci » ajouté à eas.json le temps du build, avec les chemins des clés ci-dessus.
+      - name: Profil d'envoi
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          PISTE: ${{ inputs.piste_android }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const eas = JSON.parse(fs.readFileSync("eas.json", "utf8"));
+            const tmp = process.env.RUNNER_TEMP;
+            const ci = { ios: { ...(eas.submit.production && eas.submit.production.ios) }, android: { track: process.env.PISTE, releaseStatus: "draft" } };
+            if (fs.existsSync(tmp + "/asc.p8")) {
+              // ID de clé (10 caractères) et ID émetteur (UUID) remis dans le bon ordre si inversés.
+              let [id, iss] = [(process.env.ASC_KEY_ID || "").trim(), (process.env.ASC_ISSUER_ID || "").trim()];
+              if (id.includes("-") && !iss.includes("-")) [id, iss] = [iss, id];
+              Object.assign(ci.ios, { ascApiKeyPath: tmp + "/asc.p8", ascApiKeyId: id, ascApiKeyIssuerId: iss });
+            }
+            if (fs.existsSync(tmp + "/play.json")) ci.android.serviceAccountKeyPath = tmp + "/play.json";
+            eas.submit.ci = ci;
+            fs.writeFileSync("eas.json", JSON.stringify(eas, null, 2));
+          '
+
+      - name: Build et envoi
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: >
+          npx eas-cli@latest build
+          --platform ${{ inputs.plateforme }}
+          --profile production
+          --auto-submit-with-profile ci
+          --non-interactive
+          --no-wait
+          ${{ inputs.vider_cache && '--clear-cache' || '' }}
