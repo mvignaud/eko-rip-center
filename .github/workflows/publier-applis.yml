@@ -24,10 +24,6 @@ on:
         description: Essai à blanc (contrôles et plan, aucun build lancé ni quota consommé)
         type: boolean
         default: true
-      essai:
-        description: Essai à blanc (contrôles et plan, aucun build lancé, aucun quota consommé)
-        type: boolean
-        default: true
       vider_cache:
         description: Vider le cache EAS (après une erreur de pods ou de dépendances)
         type: boolean
