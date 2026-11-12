@@ -100,3 +100,12 @@ npx tsc --noEmit
 npx expo export --platform ios --platform android --output-dir /tmp/mobile-export-check
 npx expo-doctor
 ```
+
+## Publier une version sans le Mac
+
+1. Fusionner sur `main` ; si la version visible change, mettre `expo.version` dans `app.json` et écrire `store/notes/<version>.md` (FR + EN).
+2. Workflow « État Expo » : lire les derniers builds (un build raté consomme un numéro ; quota iOS 15/mois).
+3. Workflow « Publier les applis » : d'abord `essai=true` (contrôles, aucun quota), puis `essai=false`. Android part en brouillon sur la piste choisie.
+4. Relancer « État Expo » (toutes les 10 à 15 min) jusqu'à build et envoi `FINISHED`.
+5. Les textes et la mise en examen restent dans les consoles : l'ordre de Mathieu est nécessaire pour toute soumission publique.
+6. Après validation : workflow « Vérifier les stores » avant toute annonce.
