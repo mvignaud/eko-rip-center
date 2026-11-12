@@ -257,16 +257,27 @@ fn publier(donnees: &Path, nouveaux: Vec<Nouveau>) {
     std::thread::spawn(move || envoyer_aux_appareils(&donnees, &publies));
 }
 
+/// Mots qui marquent une vraie erreur : une alerte qui en contient n'est jamais « ordinaire »
+/// et ne reçoit pas le libellé d'un état bénin (sinon « ink charging error » ou « not ready »
+/// seraient tus ou traduits par un libellé rassurant).
+fn signale_une_erreur(a: &str) -> bool {
+    ["error", "fail", "erreur", "échec", "warning", "not ready"].iter().any(|e| a.contains(e))
+}
+
 /// Alertes de la Printer-MIB qui ne disent qu'un état normal : pas de notification.
 fn alerte_ordinaire(a: &str) -> bool {
     let a = a.to_ascii_lowercase();
-    ["ready", "printing", "warm up", "warming", "initializing", "sleep", "standby", "power sav", "energy sav", "idle", "online"].iter().any(|o| a.contains(o))
+    if signale_une_erreur(&a) {
+        return false;
+    }
+    ["ready", "printing", "warm up", "warming", "initializing", "sleep", "standby", "power sav", "energy sav", "idle", "online",
+        "panel setting", "nozzle check", "ink charging", "please wait", "preparing", "canceling", "cancelling", "firmware update"].iter().any(|o| a.contains(o))
 }
 
 /// Libellés français des alertes de la Printer-MIB, que les machines donnent en anglais
 /// (`prtAlertDescription`). Comparés en minuscules, en contenu, dans l'ordre : les plus
 /// précis d'abord.
-const ALERTES_FR: [(&str, &str); 46] = [
+const ALERTES_FR: [(&str, &str); 47] = [
     ("printer cover open", "capot ouvert"),
     ("front cover open", "capot avant ouvert"),
     ("rear cover open", "capot arrière ouvert"),
@@ -314,12 +325,40 @@ const ALERTES_FR: [(&str, &str); 46] = [
     ("offline", "hors ligne"),
     ("paused", "en pause"),
     ("pause", "en pause"),
+    ("not ready", "pas prête"),
 ];
 
-/// Alerte de la Printer-MIB en français ; texte d'origine si on ne le connaît pas.
+/// États transitoires bénins (Epson SC-S, Mutoh). Affichés en français mais SANS notification
+/// (voir `alerte_ordinaire`). Consultés seulement quand l'alerte ne signale pas d'erreur, pour
+/// ne jamais traduire « ink charging error » ou « printing error » par un libellé rassurant.
+/// Motifs spécifiques d'abord, génériques en dernier.
+const TRANSITOIRES_FR: [(&str, &str); 11] = [
+    ("nozzle check", "vérification des buses"),
+    ("ink charging", "chargement de l'encre"),
+    ("charging", "chargement de l'encre"),
+    ("firmware update", "mise à jour du micrologiciel"),
+    ("panel setting", "réglages sur le panneau"),
+    ("please wait", "patientez"),
+    ("preparing", "préparation en cours"),
+    ("canceling", "annulation en cours"),
+    ("cancelling", "annulation en cours"),
+    ("printing", "impression en cours"),
+    ("ready", "prête"),
+];
+
+/// Alerte de la Printer-MIB en français ; texte d'origine si on ne le connaît pas. Les états
+/// transitoires bénins ne sont traduits que si l'alerte ne signale pas d'erreur.
 pub fn alerte_en_francais(a: &str) -> String {
     let bas = a.to_lowercase();
-    ALERTES_FR.iter().find(|(en, _)| bas.contains(en)).map_or_else(|| a.to_string(), |(_, fr)| fr.to_string())
+    if let Some((_, fr)) = ALERTES_FR.iter().find(|(en, _)| bas.contains(en)) {
+        return fr.to_string();
+    }
+    if !signale_une_erreur(&bas) {
+        if let Some((_, fr)) = TRANSITOIRES_FR.iter().find(|(en, _)| bas.contains(en)) {
+            return fr.to_string();
+        }
+    }
+    a.to_string()
 }
 
 /// Ce qui a changé entre deux relevés d'une machine. `avant` absent : premier relevé
@@ -567,6 +606,20 @@ mod tests {
         assert!(alerte_ordinaire("printer initializing"));
         // Un échec de démarrage, lui, reste une alerte.
         assert!(!alerte_ordinaire("initialization error"));
+        // États transitoires ajoutés : traduits et sans notification.
+        assert_eq!(alerte_en_francais("Ready"), "prête");
+        assert_eq!(alerte_en_francais("Panel Setting"), "réglages sur le panneau");
+        assert_eq!(alerte_en_francais("ink charging"), "chargement de l'encre");
+        assert!(alerte_ordinaire("ready"));
+        assert!(alerte_ordinaire("panel setting"));
+        assert!(alerte_ordinaire("firmware update"));
+        // Une variante en erreur ne doit jamais être tue ni traduite en libellé rassurant.
+        assert_eq!(alerte_en_francais("printing error"), "printing error");
+        assert_eq!(alerte_en_francais("ink charging error"), "ink charging error");
+        assert_eq!(alerte_en_francais("not ready"), "pas prête");
+        assert!(!alerte_ordinaire("firmware error"));
+        assert!(!alerte_ordinaire("nozzle check failed"));
+        assert!(!alerte_ordinaire("not ready"));
     }
 
     #[test]

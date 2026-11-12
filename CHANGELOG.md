@@ -15,6 +15,15 @@ parité ; d'ici là, 0.Y.Z.
 
 ## [Non publié]
 
+### Corrigé
+- **Statuts machine affichés en français dans l'app mobile.** Les états renvoyés par les
+  imprimantes (`prtAlertDescription`, SNMP) sont traduits côté serveur : ajout de `ready`
+  (« prête »), `panel setting` (« réglages sur le panneau ») et d'états transitoires courants
+  (vérification des buses, chargement de l'encre, mise à jour, annulation, préparation…),
+  affichés en français sur l'écran Machines au lieu de l'anglais brut. Ces états transitoires
+  ne déclenchent plus de notification. *Machine statuses now shown in French in the mobile app
+  (added `ready`, `panel setting` and common transient states); transient states no longer notify.*
+
 ## [0.34.0] — 2026-11-08
 
 ### Ajouté
