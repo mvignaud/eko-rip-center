@@ -1,0 +1,45 @@
+# Examen Google Play : met un build Android en production par l'API (modèle : « Examen des stores » de Michel IA).
+# Se lance à la main, sur ordre de Mathieu : GitHub > Actions > « Examen Google Play ». Essai par défaut.
+# Avant : « Publier les applis » (le build, déposé en brouillon sur la piste voulue).
+name: Examen Google Play
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Code de version Android (voir « État Expo »)"
+        type: string
+        required: true
+      appliquer:
+        description: Appliquer pour de vrai (sinon essai)
+        type: boolean
+        default: false
+      piste:
+        description: "Piste visée : production, alpha (test fermé)"
+        type: string
+        default: production
+
+permissions:
+  contents: read
+
+concurrency:
+  group: examen-google
+  cancel-in-progress: false
+
+jobs:
+  examen:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Examen Google Play
+        working-directory: clients/mobile
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          APPLIQUER: ${{ inputs.appliquer && '--appliquer' || '' }}
+          BUILD: ${{ inputs.build }}
+          PISTE: ${{ inputs.piste }}
+        run: node scripts/examen-google.mjs $APPLIQUER --build "$BUILD" --piste "$PISTE"
