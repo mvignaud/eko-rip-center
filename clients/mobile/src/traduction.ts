@@ -53,11 +53,16 @@ const ALERTES_FR: [string, string][] = [
   ['panel setting', 'réglage à vérifier sur le panneau'],
 ];
 
+const DEJA_FR = new Set(ALERTES_FR.map(([, fr]) => fr.toLowerCase()));
+
 const ORDINAIRES = ['ready', 'printing', 'warm up', 'warming', 'initializing', 'sleep', 'standby', 'power sav', 'energy sav', 'idle', 'online'];
 
 /** Alerte machine en français ; texte d'origine si on ne la connaît pas. */
 export function alerteFr(a: string): string {
   const bas = a.toLowerCase();
+  // Déjà traduit par le serveur : on ne repasse pas dessus (« capot de maintenance ouvert »
+  // contient « maintenance » et deviendrait « maintenance requise »).
+  if (DEJA_FR.has(bas)) return a;
   const t = ALERTES_FR.find(([en]) => bas.includes(en));
   return t ? t[1] : a;
 }
