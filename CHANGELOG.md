@@ -15,6 +15,8 @@ parité ; d'ici là, 0.Y.Z.
 
 ## [Non publié]
 
+## [0.35.0] — 2026-11-12
+
 ### Corrigé
 - **Statuts machine affichés en français dans l'app mobile.** Les états renvoyés par les
   imprimantes (`prtAlertDescription`, SNMP) sont traduits côté serveur : ajout de `ready`
