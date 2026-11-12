@@ -107,6 +107,21 @@ const MESSAGES: Record<string, string> = {
   lecture_seule: 'Votre rôle sur ce site est en lecture seule.',
   invalid_grant: 'La connexion au cloud a expiré : recommencez.',
   cloud_etat: 'Réponse inattendue de la plate-forme : recommencez.',
+  machine_occupee: 'La machine est occupée : réessayez dans un instant.',
+  travail_occupe: 'Ce travail est en cours de traitement : réessayez dans un instant.',
+  pas_pret: "La sortie n'est pas encore prête.",
+  operation_impossible: 'Opération impossible pour cette sortie.',
+  envoi_impossible: "Envoi à la machine impossible pour l'instant.",
+  decoupeuse_indisponible: 'La découpeuse est indisponible.',
+  demande_invalide: 'Demande invalide : mettez à jour l’application.',
+  admin_requis: 'Réservé aux administrateurs du serveur.',
+  ferme_par_cloud: 'Cette action est gérée par la plate-forme cloud.',
+  cloud_non_rattache: "Ce serveur n'est pas relié au cloud.",
+  cloud_sans_compte: 'Aucun compte cloud pour ce serveur.',
+  signature_cloud_invalide: 'Signature cloud invalide : reconnectez-vous.',
+  rien_a_imprimer: 'Rien à imprimer.',
+  rien_a_decouper: 'Rien à découper.',
+  rien_a_imbriquer: 'Rien à imbriquer.',
 };
 
 /** Message lisible pour l'utilisateur. */
@@ -115,7 +130,8 @@ export function messageErreur(e: unknown): string {
     if (e.reseau) return MESSAGE_RESEAU;
     const m = MESSAGES[e.code];
     if (m) return e.detail && e.code === 'envoi_push_echoue' ? `${m} ${e.detail}` : m;
-    return e.detail || e.code;
+    // Jamais de code brut à l'écran : détail du serveur s'il existe, sinon message générique
+    return e.detail || `Erreur du serveur (${e.statut}). Réessayez ou mettez à jour l'application.`;
   }
   return e instanceof Error ? e.message : String(e);
 }
