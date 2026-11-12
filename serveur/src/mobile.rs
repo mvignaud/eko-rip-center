@@ -266,7 +266,8 @@ fn signale_une_erreur(a: &str) -> bool {
 
 /// Alertes de la Printer-MIB qui ne disent qu'un état normal : pas de notification.
 fn alerte_ordinaire(a: &str) -> bool {
-    let a = a.to_ascii_lowercase();
+    // Unicode : « ÉCHEC » doit devenir « échec » (to_ascii_lowercase laisse le É)
+    let a = a.to_lowercase();
     if signale_une_erreur(&a) {
         return false;
     }
@@ -606,6 +607,7 @@ mod tests {
         assert!(alerte_ordinaire("printer initializing"));
         // Un échec de démarrage, lui, reste une alerte.
         assert!(!alerte_ordinaire("initialization error"));
+        assert!(!alerte_ordinaire("ÉCHEC du ready check"), "erreur en majuscules accentuées jamais tue");
         // États transitoires ajoutés : traduits et sans notification.
         assert_eq!(alerte_en_francais("Ready"), "prête");
         assert_eq!(alerte_en_francais("Panel Setting"), "réglages sur le panneau");
