@@ -55,6 +55,8 @@ const ALERTES_FR: [string, string][] = [
 
 const DEJA_FR = new Set(ALERTES_FR.map(([, fr]) => fr.toLowerCase()));
 
+const ERREURS = ['error', 'fail', 'erreur', 'échec', 'warning', 'not ready', 'pas prête', 'jam', 'empty', 'out', 'missing', 'open'];
+
 const ORDINAIRES = ['ready', 'printing', 'warm up', 'warming', 'initializing', 'sleep', 'standby', 'power sav', 'energy sav', 'idle', 'online'];
 
 /** Alerte machine en français ; texte d'origine si on ne la connaît pas. */
@@ -70,6 +72,8 @@ export function alerteFr(a: string): string {
 /** Alerte qui ne dit qu'un état normal (« ready », « printing »…) : on ne l'affiche pas comme un souci. */
 export function alerteOrdinaire(a: string): boolean {
   const bas = a.toLowerCase();
+  // Une vraie erreur n'est jamais « ordinaire », même si elle contient « ready » ou « printing ».
+  if (ERREURS.some((e) => bas.includes(e))) return false;
   return ORDINAIRES.some((o) => bas.includes(o));
 }
 
