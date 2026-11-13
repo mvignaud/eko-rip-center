@@ -8444,9 +8444,9 @@ mod tests {
             let rep = dossier(&e.config.donnees, t.id);
             assert_eq!(t.pages.len(), 6, "3 × 2 tuiles");
             let (l, h) = (3040.0 / 3.0, 1010.0);
-            for k in 0..6 {
+            for (k, page) in t.pages.iter().enumerate().take(6) {
                 let (i, j) = (k % 3, k / 3);
-                let tuile = t.pages[k].tuile.as_ref().expect("tuile");
+                let tuile = page.tuile.as_ref().expect("tuile");
                 assert_eq!((tuile.numero, tuile.colonne, tuile.rangee, tuile.colonnes, tuile.rangees), (k + 1, i + 1, j + 1, 3, 2));
                 // Rangée 1 en haut : y de 990 à 2000 mm ; rangée 2 de 0 à 1010.
                 let (x0, y0) = (i as f64 * (l - 20.0), if j == 0 { 990.0 } else { 0.0 });
