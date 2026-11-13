@@ -140,9 +140,9 @@ impl Rouleau {
             self.lignes.push(vec![0; mots]);
         }
         for r in 0..m.hauteur {
-            for k in x / 64..(x + m.largeur).div_ceil(64) {
-                let mot = m.mot_decale(r, x, k);
-                self.lignes[y + r][k] |= mot;
+            let ligne = &mut self.lignes[y + r];
+            for (k, case) in ligne.iter_mut().enumerate().take((x + m.largeur).div_ceil(64)).skip(x / 64) {
+                *case |= m.mot_decale(r, x, k);
             }
         }
     }

@@ -62,7 +62,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc, time::Duration};
-use tokio::io::AsyncWriteExt;
+use tokio::{io::AsyncWriteExt, sync::Semaphore};
 use uuid::Uuid;
 use reglages::{Demande, Mode, Mosaique};
 
@@ -290,11 +290,12 @@ fn geometries(rep: &std::path::Path, t: &Travail, mises: &[reperage::Mise]) -> V
     let e = &edition_effective(&t.demande).0;
     let rotation = if e.rotation == 0 && t.alertes.iter().any(|a| a.code == "rotation_auto") { 90 } else { e.rotation };
     let mm = imbrication::PT_PAR_MM;
-    (1..)
-        .map_while(|n| imbrication::taille_page(&produit, n).ok().map(|p| (n, p)))
-        .map(|(n, p)| {
-            let s = imbrication::taille_page(&original, n).ok()?;
-            let (dx, dy) = mises.get(n - 1).map_or((0.0, 0.0), |m| m.decalage);
+    let produit = imbrication::tailles_pages(&produit).unwrap_or_default();
+    let original = imbrication::tailles_pages(&original).unwrap_or_default();
+    produit.into_iter().map_while(Result::ok).enumerate()
+        .map(|(i, p)| {
+            let s = original.get(i)?.as_ref().ok()?;
+            let (dx, dy) = mises.get(i).map_or((0.0, 0.0), |m| m.decalage);
             let b = e.bords_mm();
             Some(Geometrie { image_mm: [dx / mm + b[0], dy / mm + b[1], p.largeur / mm - b[0] - b[2], p.hauteur / mm - b[1] - b[3]], source_mm: [s.largeur / mm, s.hauteur / mm], rotation, bords_mm: b })
         })
@@ -339,6 +340,8 @@ struct Config {
 
 struct Etat {
     config: Config,
+    /// Une préparation lourde à la fois (imports et rééditions), avant le rendu.
+    preparation: Arc<Semaphore>,
     /// Rendus en parallèle, dans l'ordre d'arrivée (roadmap 9.11).
     rendu: rendus::Rendus<Travail>,
     /// File des sorties vers les machines, gardée dans `file.json` à chaque changement.
@@ -351,6 +354,38 @@ struct Etat {
 }
 
 type Partage = Arc<Etat>;
+
+/// La garde survit à l'annulation de la requête tant qu'une opération bloquante tourne.
+struct Preparation {
+    garde: Arc<tokio::sync::OwnedSemaphorePermit>,
+}
+
+impl Preparation {
+    async fn nouvelle(semaphore: Arc<Semaphore>) -> Result<Self, tokio::sync::AcquireError> {
+        Ok(Self { garde: Arc::new(semaphore.acquire_owned().await?) })
+    }
+
+    async fn executer<F, T>(&self, operation: F) -> Result<T, tokio::task::JoinError>
+    where F: FnOnce() -> T + Send + 'static, T: Send + 'static {
+        let garde = self.garde.clone();
+        tokio::task::spawn_blocking(move || {
+            let _garde = garde;
+            operation()
+        }).await
+    }
+
+    async fn lire_pdf(&self, chemin: PathBuf) -> Result<Arc<Vec<u8>>, String> {
+        self.executer(move || std::fs::read(chemin).map(Arc::new)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+    }
+
+    async fn ecrire_pdf(&self, chemin: PathBuf, pdf: Arc<Vec<u8>>) -> Result<(), String> {
+        self.executer(move || std::fs::write(chemin, pdf.as_slice())).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+    }
+
+    async fn copier_pdf(&self, source: PathBuf, cible: PathBuf) -> Result<(), String> {
+        self.executer(move || std::fs::copy(source, cible)).await.map_err(|e| e.to_string())?.map(|_| ()).map_err(|e| e.to_string())
+    }
+}
 
 fn env_ou(nom: &str, defaut: &str) -> String {
     std::env::var(nom).unwrap_or_else(|_| defaut.to_string())
@@ -442,6 +477,7 @@ async fn main() {
     let rendu = rendus::Rendus::new(config.rendus);
     let etat: Partage = Arc::new(Etat {
         config,
+        preparation: Arc::new(Semaphore::new(1)),
         rendu,
         file: std::sync::Mutex::new(file),
         reglages: tokio::sync::Mutex::new(()),
@@ -1129,6 +1165,8 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
     let rep = dossier(&etat.config.donnees, id);
     let mauvais = |code: &'static str, detail: Option<String>| (StatusCode::BAD_REQUEST, (code, detail));
     let interne = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, ("erreur_interne", Some(e)));
+    // Aucun gros tampon ni conversion ne commence avant l'obtention de la place.
+    let preparation = Preparation::nouvelle(etat.preparation.clone()).await.map_err(|e| interne(e.to_string()))?;
     let d = d.normaliser();
     // Image : un PDF d'une page à sa taille réelle, écrit en flux, qui remplace le fichier
     // reçu ; le travail est ensuite celui d'un PDF.
@@ -1136,7 +1174,7 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
         Some(g) => {
             let (src, dst) = (rep.join("source.tmp"), rep.join("source-image.pdf"));
             let plaque_alpha = d.blanc.alpha.plaque();
-            let r = tokio::task::spawn_blocking(move || images::vers_pdf(&src, &dst, g, plaque_alpha)).await.map_err(|e| interne(e.to_string()))?;
+            let r = preparation.executer(move || images::vers_pdf(&src, &dst, g, plaque_alpha)).await.map_err(|e| interne(e.to_string()))?;
             let r = r.map_err(|(code, e)| if code == "erreur_interne" { interne(e) } else { mauvais(code, Some(e)) })?;
             tokio::fs::rename(rep.join("source-image.pdf"), rep.join("source.tmp")).await.map_err(|e| interne(e.to_string()))?;
             (Format::Pdf, Some(r))
@@ -1156,40 +1194,46 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
     // CropBox et /Rotate ramenés à la MediaBox, une fois pour toutes : le rendu et la découpe
     // voient alors la même page. Un PDF que lopdf ne lit pas reste tel quel ; la découpe
     // (qui le lit aussi) le signalera.
+    let mut pdf_prepare = None;
     if format == Format::Pdf {
         let chemin = rep.join(format.fichier());
-        let pdf = tokio::fs::read(&chemin).await.map_err(|e| interne(e.to_string()))?;
-        if let Ok(Ok(Some(normalise))) = tokio::task::spawn_blocking(move || imbrication::normaliser_pages(&pdf)).await {
-            tokio::fs::write(&chemin, normalise).await.map_err(|e| interne(e.to_string()))?;
+        let mut pdf = preparation.lire_pdf(chemin.clone()).await.map_err(interne)?;
+        let copie = pdf.clone();
+        if let Ok(Ok(Some(normalise))) = preparation.executer(move || imbrication::normaliser_pages(&copie)).await {
+            pdf = Arc::new(normalise);
+            preparation.ecrire_pdf(chemin, pdf.clone()).await.map_err(interne)?;
         }
+        pdf_prepare = Some(pdf);
     }
     // Espace libre (roadmap 0.6, 0.8) : refus anticipé si le rendu ne tiendrait pas au-dessus
     // du seuil critique, alerte sous le seuil bas. Un dépôt en dossier surveillé n'est pas
     // refusé : il devient un travail en erreur avec son motif, à relancer une fois la place faite.
     let (seuil_bas, seuil_critique) = (etat.config.seuil_alerte, etat.config.seuil_libre);
     let (mut manque_place, mut disque_bas) = (None, None);
-    if format == Format::Pdf && d.mode == Mode::Imprimer && (seuil_bas, seuil_critique) != (0, 0) {
-        let pdf = tokio::fs::read(rep.join(format.fichier())).await.map_err(|e| interne(e.to_string()))?;
-        let surface = (1..).map_while(|n| imbrication::taille_page(&pdf, n).ok()).map(|t| t.largeur * t.hauteur / (imbrication::PT_PAR_MM * imbrication::PT_PAR_MM) / 1e6).sum::<f64>();
-        let besoin = place_estimee(surface, d.dpi);
-        if let Some((_, libre)) = espace_disque(&etat.config.donnees).await {
-            if seuil_critique > 0 && libre < seuil_critique.saturating_add(besoin) {
-                let detail = format!("≈ {} Mo nécessaires, {} Mo libres, seuil {} Mo", besoin >> 20, libre >> 20, seuil_critique >> 20);
-                if !dossier_surveille {
-                    return Err((StatusCode::INSUFFICIENT_STORAGE, ("espace_insuffisant", Some(detail))));
+    let mut alertes = vec![];
+    if let Some(pdf) = pdf_prepare.as_ref().filter(|_| d.mode == Mode::Imprimer) {
+        if (seuil_bas, seuil_critique) != (0, 0) {
+            let copie = pdf.clone();
+            let surface = preparation.executer(move || surface_pdf(&copie)).await.map_err(|e| interne(e.to_string()))?;
+            let besoin = place_estimee(surface, d.dpi);
+            if let Some((_, libre)) = espace_disque(&etat.config.donnees).await {
+                if seuil_critique > 0 && libre < seuil_critique.saturating_add(besoin) {
+                    let detail = format!("≈ {} Mo nécessaires, {} Mo libres, seuil {} Mo", besoin >> 20, libre >> 20, seuil_critique >> 20);
+                    if !dossier_surveille {
+                        return Err((StatusCode::INSUFFICIENT_STORAGE, ("espace_insuffisant", Some(detail))));
+                    }
+                    manque_place = Some(detail);
+                } else if seuil_bas > 0 && libre < seuil_bas.saturating_add(besoin) {
+                    disque_bas = Some(alerte("espace_disque_bas", format!("{} Mo libres, seuil {} Mo", libre >> 20, seuil_bas >> 20)));
                 }
-                manque_place = Some(detail);
-            } else if seuil_bas > 0 && libre < seuil_bas.saturating_add(besoin) {
-                disque_bas = Some(alerte("espace_disque_bas", format!("{} Mo libres, seuil {} Mo", libre >> 20, seuil_bas >> 20)));
             }
         }
+        let copie = pdf.clone();
+        alertes = resultat_precontrole(preparation.executer(move || controle::verifier(&copie)).await);
+        for a in alertes.iter().filter(|a| a.code.starts_with("precontrole_")) {
+            eprintln!("travail {id} : {} (page {:?}) : {}", a.code, a.page, a.detail);
+        }
     }
-    let mut alertes = if format == Format::Pdf && d.mode == Mode::Imprimer {
-        let pdf = tokio::fs::read(rep.join(format.fichier())).await.map_err(|e| interne(e.to_string()))?;
-        tokio::task::spawn_blocking(move || controle::verifier(&pdf)).await.unwrap_or_default()
-    } else {
-        vec![]
-    };
     // Abandon si une police manque (roadmap 9.3) : tout le document, avant de le couper en pages.
     if d.abandon_polices {
         let manquantes = controle::polices_manquantes(&alertes);
@@ -1202,17 +1246,19 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
     let mut autres_pages = vec![];
     let mut nom = nom;
     if d.page_par_travail && format == Format::Pdf && imbrication.is_none() {
-        let pdf = tokio::fs::read(rep.join(format.fichier())).await.map_err(|e| interne(e.to_string()))?;
-        let pages = tokio::task::spawn_blocking(move || imbrication::pages_separees(&pdf)).await.map_err(|e| interne(e.to_string()))?.map_err(|e| mauvais("pdf_illisible", Some(e)))?;
+        let pdf = pdf_prepare.clone().unwrap_or_default();
+        let pages = preparation.executer(move || imbrication::pages_separees(&pdf)).await.map_err(|e| interne(e.to_string()))?.map_err(|e| mauvais("pdf_illisible", Some(e)))?;
         let n = pages.len();
         if n > 1 {
             let mut pages = pages.into_iter();
-            let premiere = pages.next().unwrap_or_default();
-            tokio::fs::write(rep.join(format.fichier()), &premiere).await.map_err(|e| interne(e.to_string()))?;
+            let premiere = Arc::new(pages.next().unwrap_or_default());
+            preparation.ecrire_pdf(rep.join(format.fichier()), premiere.clone()).await.map_err(interne)?;
             autres_pages = pages.enumerate().map(|(k, p)| (format!("{nom} (p. {}/{n})", k + 2), p)).collect();
             nom = format!("{nom} (p. 1/{n})");
             // Les alertes ne portent plus que sur la page gardée.
-            alertes = controle::verifier(&premiere);
+            let copie = premiere.clone();
+            alertes = preparation.executer(move || controle::verifier(&copie)).await.map_err(|e| interne(e.to_string()))?;
+            pdf_prepare = Some(premiere);
         }
     }
     let mosaique = d.mosaique.clone().filter(|_| d.mode == Mode::Imprimer && format == Format::Pdf);
@@ -1236,7 +1282,7 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
     }
     let infos = infos_travail(etat, id, &nom, &d, &fiche);
     let reperage = reperage_voulu(&etat.machines.read().unwrap(), &d);
-    let tourne = construire_source(&rep, format, &Demande { mosaique: mosaique.clone(), reperage, ..d.clone() }, laize_imprimante(etat), infos).await.map_err(|(code, e)| if code == "erreur_interne" { interne(e) } else { mauvais(code, Some(e)) })?;
+    let tourne = construire_source(&rep, format, &Demande { mosaique: mosaique.clone(), reperage, ..d.clone() }, laize_imprimante(etat), infos, &preparation, pdf_prepare).await.map_err(|(code, e)| if code == "erreur_interne" { interne(e) } else { mauvais(code, Some(e)) })?;
     alertes.extend(tourne);
     let travail = Travail {
         id,
@@ -1265,6 +1311,8 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
     } else {
         eprintln!("dossier surveillé : {} en erreur, espace insuffisant : {}", travail.nom, travail.erreur.as_deref().unwrap_or_default());
     }
+    // La place de préparation est rendue avant les pages suivantes : chacune la reprend.
+    drop(preparation);
     for (nom_page, pdf) in autres_pages {
         let id = Uuid::new_v4();
         let rep_page = dossier(&etat.config.donnees, id);
@@ -1282,11 +1330,17 @@ async fn creer_travail_avec(etat: &Partage, id: Uuid, nom: String, format: Forma
     Ok(travail)
 }
 
+/// Un échec du thread de contrôle reste une alerte explicite, jamais un faux
+/// résultat vide. Le rendu conserve son propre traitement des erreurs du PDF.
+fn resultat_precontrole(resultat: Result<Vec<controle::Alerte>, tokio::task::JoinError>) -> Vec<controle::Alerte> {
+    resultat.unwrap_or_else(|_| vec![controle::impossible("tache_interrompue")])
+}
+
 /// `source.pdf` à rendre, depuis l'original : édition rapide, mosaïque, puis étiquette et
 /// code de chaque page. L'original est gardé dans `source-original.pdf` dès qu'une
 /// transformation s'applique, pour pouvoir rééditer sans renvoyer le fichier. Rend les
 /// alertes de la construction (`ALERTES_CONSTRUCTION`). Erreur : (code, détail).
-async fn construire_source(rep: &std::path::Path, format: Format, d: &Demande, laize_mm: Option<f64>, infos: etiquette::Infos) -> Result<Vec<controle::Alerte>, (&'static str, String)> {
+async fn construire_source(rep: &std::path::Path, format: Format, d: &Demande, laize_mm: Option<f64>, infos: etiquette::Infos, preparation: &Preparation, pdf_prepare: Option<Arc<Vec<u8>>>) -> Result<Vec<controle::Alerte>, (&'static str, String)> {
     let interne = |e: std::io::Error| ("erreur_interne", e.to_string());
     if format != Format::Pdf {
         return Ok(vec![]);
@@ -1298,15 +1352,23 @@ async fn construire_source(rep: &std::path::Path, format: Format, d: &Demande, l
         alertes.push(controle::Alerte { code: "marques_neutralisees".into(), page: None, detail: String::new() });
     }
     let a_original = tokio::fs::try_exists(&original).await.unwrap_or(false);
-    let pdf = tokio::fs::read(if a_original { &original } else { &source }).await.map_err(interne)?;
+    let pdf = match (a_original, pdf_prepare) {
+        (false, Some(pdf)) => pdf,
+        (_, fourni) => {
+            // Une réédition repart toujours de l'original ; ne pas garder le produit
+            // fourni en mémoire pendant la lecture de cet original.
+            drop(fourni);
+            preparation.lire_pdf(if a_original { original.clone() } else { source.clone() }).await.map_err(|e| ("erreur_interne", e))?
+        }
+    };
     // Rotation automatique : décidée sur la page éditée (échelle, marge…), repérage compris.
     let auto = (d.rotation_auto && d.mode == Mode::Imprimer && edition.rotation == 0 && mosaique.is_none()).then_some(laize_mm).flatten();
     let tourne = match auto {
         Some(laize) => {
             let (copie, ed) = (pdf.clone(), edition.clone());
-            tokio::task::spawn_blocking(move || -> Result<Option<controle::Alerte>, (&'static str, String)> {
-                let edite = if ed.neutre() { copie } else { edition::appliquer(&copie, &ed)? };
-                Ok(trop_large(&edite, reperage, laize))
+            preparation.executer(move || -> Result<Option<controle::Alerte>, (&'static str, String)> {
+                let edite = if ed.neutre() { None } else { Some(edition::appliquer(&copie, &ed)?) };
+                Ok(trop_large(edite.as_deref().unwrap_or(copie.as_slice()), reperage, laize))
             })
             .await
             .map_err(|e| ("erreur_interne", e.to_string()))??
@@ -1325,18 +1387,26 @@ async fn construire_source(rep: &std::path::Path, format: Format, d: &Demande, l
     let kona = |pdf: &[u8]| if d.mode == Mode::Imprimer { alertes_kona(pdf, reperage) } else { vec![] };
     if edition.neutre() && mosaique.is_none() {
         if a_original {
-            tokio::fs::copy(&original, &source).await.map_err(interne)?;
+            preparation.copier_pdf(original.clone(), source.clone()).await.map_err(|e| ("erreur_interne", e))?;
         }
         alertes.extend(kona(&pdf));
         return Ok(alertes);
     }
     if !a_original {
-        tokio::fs::copy(&source, &original).await.map_err(interne)?;
+        preparation.copier_pdf(source.clone(), original).await.map_err(|e| ("erreur_interne", e))?;
     }
-    let (produit, decoupe) = tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, mosaique::Tuiles), (&'static str, String)> {
-        let pdf = if edition.neutre() { pdf } else { edition::appliquer(&pdf, &edition)? };
+    let (produit, decoupe) = preparation.executer(move || -> Result<(Vec<u8>, mosaique::Tuiles), (&'static str, String)> {
+        let pdf = if edition.neutre() { Arc::unwrap_or_clone(pdf) } else {
+            let edite = edition::appliquer(&pdf, &edition)?;
+            drop(pdf);
+            edite
+        };
         let (pdf, tuiles) = match mosaique {
-            Some(m) => mosaique::composer(&pdf, &m)?,
+            Some(m) => {
+                let planche = mosaique::composer(&pdf, &m)?;
+                drop(pdf);
+                planche
+            }
             None => (pdf, vec![]),
         };
         let pdf = etiquette::annoter(&pdf, &edition, &infos, &tuiles).map_err(|e| ("edition_invalide", e))?;
@@ -1345,7 +1415,7 @@ async fn construire_source(rep: &std::path::Path, format: Format, d: &Demande, l
     .await
     .map_err(|e| ("erreur_interne", e.to_string()))??;
     alertes.extend(kona(&produit));
-    tokio::fs::write(&source, produit).await.map_err(interne)?;
+    preparation.ecrire_pdf(source, Arc::new(produit)).await.map_err(|e| ("erreur_interne", e))?;
     // Une mosaïque produit au moins une page : vide, il n'y en a pas.
     if !decoupe.is_empty() {
         tokio::fs::write(&tuiles, serde_json::to_vec(&decoupe).unwrap_or_default()).await.map_err(interne)?;
@@ -1400,9 +1470,8 @@ fn alertes_kona(pdf: &[u8], reperage: reperage::Reperage) -> Vec<controle::Alert
     if reperage == reperage::Reperage::Aucun {
         return vec![];
     }
-    (1..)
-        .map_while(|n| imbrication::taille_page(pdf, n).ok().map(|t| (n, t)))
-        .flat_map(|(n, t)| reperage::ecarts(reperage, t.largeur, t.hauteur).into_iter().map(move |(code, detail)| controle::Alerte { code: code.into(), page: Some(n), detail }))
+    imbrication::tailles_pages(pdf).unwrap_or_default().into_iter().map_while(Result::ok).enumerate()
+        .flat_map(|(i, t)| reperage::ecarts(reperage, t.largeur, t.hauteur).into_iter().map(move |(code, detail)| controle::Alerte { code: code.into(), page: Some(i + 1), detail }))
         .collect()
 }
 
@@ -1419,9 +1488,8 @@ fn infos_travail(etat: &Etat, id: Uuid, nom: &str, d: &Demande, fiche: &Fiche) -
 /// Une page plus large que la laize (repérage compris) qui y tient tournée de 90° : rend
 /// l'alerte à joindre au travail. Toutes les pages doivent tenir une fois tournées.
 fn trop_large(pdf: &[u8], reperage: reperage::Reperage, laize_mm: f64) -> Option<controle::Alerte> {
-    let n = lopdf::Document::load_mem(pdf).ok()?.get_pages().len();
+    let tailles = imbrication::tailles_pages(pdf).ok()?.into_iter().collect::<Result<Vec<_>, _>>().ok()?;
     let mm = imbrication::PT_PAR_MM;
-    let tailles: Vec<imbrication::Taille> = (1..=n).map(|p| imbrication::taille_page(pdf, p)).collect::<Result<_, _>>().ok()?;
     let largeur = |l: f64, h: f64| reperage::mise_en_page(reperage, l, h, 0).page.0 / mm;
     let trop = tailles.iter().find(|t| largeur(t.largeur, t.hauteur) > laize_mm + 0.01)?;
     tailles.iter().all(|t| largeur(t.hauteur, t.largeur) <= laize_mm + 0.01).then(|| controle::Alerte {
@@ -3487,6 +3555,11 @@ async fn espace_disque(chemin: &std::path::Path) -> Option<(u64, u64)> {
     Some((champs.first()? * 1024, champs.get(2)? * 1024))
 }
 
+/// Surface en m² du préfixe de pages lisibles, comme le contrôle d'espace historique.
+fn surface_pdf(pdf: &[u8]) -> f64 {
+    imbrication::tailles_pages(pdf).unwrap_or_default().into_iter().map_while(Result::ok).map(|t| t.largeur * t.hauteur / (imbrication::PT_PAR_MM * imbrication::PT_PAR_MM) / 1e6).sum()
+}
+
 /// Place estimée d'un travail rendu : ≈ 1 Go/m² à 600 dpi, au carré de la résolution.
 fn place_estimee(surface_m2: f64, dpi: u32) -> u64 {
     (surface_m2 * 1e9 * (f64::from(dpi) / 600.0).powi(2)) as u64
@@ -4722,9 +4795,13 @@ async fn importer_tons(State(etat): State<Partage>, corps: String) -> Response {
 
 /// Source refaite depuis l'original (rotation automatique comprise), puis nouveau rendu.
 async fn reconstruire(etat: &Partage, mut t: Travail) -> Response {
+    let preparation = match Preparation::nouvelle(etat.preparation.clone()).await {
+        Ok(p) => p,
+        Err(e) => return refus(StatusCode::INTERNAL_SERVER_ERROR, "erreur_interne", Some(e.to_string())),
+    };
     let infos = infos_travail(etat, t.id, &t.nom, &t.demande, &t.fiche);
     let reperage = reperage_voulu(&etat.machines.read().unwrap(), &t.demande);
-    match construire_source(&dossier(&etat.config.donnees, t.id), t.format, &Demande { reperage, ..t.demande.clone() }, laize_imprimante(etat), infos).await {
+    match construire_source(&dossier(&etat.config.donnees, t.id), t.format, &Demande { reperage, ..t.demande.clone() }, laize_imprimante(etat), infos, &preparation, None).await {
         Ok(alertes) => {
             t.alertes.retain(|a| !ALERTES_CONSTRUCTION.contains(&a.code.as_str()));
             t.alertes.extend(alertes);
@@ -5908,6 +5985,54 @@ mod tests {
     static DECOUPE_GLOBALE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     #[test]
+    fn geometrie_multipage_surface_alertes_et_rotation() {
+        let pdf = imbrication::tests::pdf_geometries(&[Some([10.0, 20.0, 730.0, 380.0]), Some([-10.0, 30.0, 350.0, 750.0])]);
+        let mm = imbrication::PT_PAR_MM;
+        let attendu = 2.0 * 720.0 * 360.0 / (mm * mm) / 1e6;
+        assert!((surface_pdf(&pdf) - attendu).abs() < 1e-9);
+        let alertes = alertes_kona(&pdf, reperage::Reperage::CadreCode);
+        assert_eq!(alertes.iter().map(|a| (a.page, a.code.as_str())).collect::<Vec<_>>(), vec![(Some(1), "reperes_image_petite"), (Some(2), "reperes_image_petite")]);
+        assert!(trop_large(&pdf, reperage::Reperage::Aucun, 200.0).is_none(), "toutes les pages ne tiendraient pas tournées");
+        let tournable = imbrication::tests::pdf_geometries(&[Some([10.0, 20.0, 730.0, 380.0]), Some([0.0, 0.0, 700.0, 300.0])]);
+        assert_eq!(trop_large(&tournable, reperage::Reperage::Aucun, 200.0).unwrap().code, "rotation_auto");
+
+        let mauvais = imbrication::tests::pdf_geometries(&[Some([10.0, 20.0, 730.0, 380.0]), None, Some([0.0, 0.0, 100.0, 100.0])]);
+        assert!((surface_pdf(&mauvais) - attendu / 2.0).abs() < 1e-9, "surface arrêtée à la page illisible");
+        assert_eq!(alertes_kona(&mauvais, reperage::Reperage::CadreCode).iter().map(|a| a.page).collect::<Vec<_>>(), vec![Some(1)], "pas de saut silencieux de la page illisible");
+        assert!(trop_large(&mauvais, reperage::Reperage::Aucun, 200.0).is_none(), "pas de rotation proposée sur un document partiellement lisible");
+        assert_eq!(surface_pdf(b"pas un PDF"), 0.0);
+        assert!(alertes_kona(b"pas un PDF", reperage::Reperage::CadreCode).is_empty());
+    }
+
+    #[test]
+    fn geometrie_multipage_source_et_produit_restent_alignees() {
+        let rep = std::env::temp_dir().join(format!("eko-rip-geometrie-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&rep).unwrap();
+        let source = imbrication::tests::pdf_geometries(&[Some([0.0, 0.0, 100.0, 200.0]), None, Some([10.0, 20.0, 310.0, 420.0])]);
+        let produit = imbrication::tests::pdf_geometries(&[Some([10.0, 20.0, 210.0, 420.0]), Some([0.0, 0.0, 300.0, 500.0]), Some([0.0, 0.0, 600.0, 800.0])]);
+        std::fs::write(rep.join("source-original.pdf"), source).unwrap();
+        std::fs::write(rep.join("source.pdf"), produit).unwrap();
+        let t: Travail = serde_json::from_value(serde_json::json!({ "id": Uuid::new_v4(), "nom": "multipage.pdf", "statut": "termine", "erreur": null, "cree_le": 0 })).unwrap();
+        let resultat = geometries(&rep, &t, &[]);
+        let mm = imbrication::PT_PAR_MM;
+        assert_eq!(resultat.len(), 3);
+        assert_eq!(resultat[0].as_ref().unwrap().source_mm, [100.0 / mm, 200.0 / mm]);
+        assert_eq!(resultat[0].as_ref().unwrap().image_mm, [0.0, 0.0, 200.0 / mm, 400.0 / mm]);
+        assert!(resultat[1].is_none(), "une source illisible ne décale pas les suivantes");
+        assert_eq!(resultat[2].as_ref().unwrap().source_mm, [300.0 / mm, 400.0 / mm]);
+        std::fs::write(rep.join("source-original.pdf"), imbrication::tests::pdf_geometries(&[Some([0.0, 0.0, 100.0, 200.0])])).unwrap();
+        let court = geometries(&rep, &t, &[]);
+        assert_eq!(court.len(), 3);
+        assert!(court[1].is_none() && court[2].is_none(), "les pages source manquantes restent à leur position");
+        std::fs::write(rep.join("source.pdf"), imbrication::tests::pdf_geometries(&[Some([0.0, 0.0, 200.0, 400.0]), None, Some([0.0, 0.0, 600.0, 800.0])])).unwrap();
+        assert_eq!(geometries(&rep, &t, &[]).len(), 1, "arrêt au premier produit illisible");
+        std::fs::remove_file(rep.join("source-original.pdf")).unwrap();
+        let resultat = geometries(&rep, &t, &[]);
+        assert_eq!(resultat[0].as_ref().unwrap().source_mm, [200.0 / mm, 400.0 / mm], "sans original, le produit est sa propre source");
+        std::fs::remove_dir_all(rep).unwrap();
+    }
+
+    #[test]
     fn purge_des_vieux_travaux_inactifs() {
         let jour = 86_400;
         let t = |age_jours: u64, statut: Statut| Travail {
@@ -5980,6 +6105,163 @@ mod tests {
         }
     }
 
+    mod preparation_fichiers {
+        use super::*;
+        use super::controle_d_acces::etat;
+
+        #[tokio::test]
+        async fn preparation_attend_avant_traitement_et_libere_apres_refus() {
+            use std::{future::Future, task::Poll};
+            let e = etat("preparation-attente");
+            let garde = e.preparation.clone().acquire_owned().await.unwrap();
+            let id = Uuid::new_v4();
+            // SVG + impression est refusé immédiatement après l'acquisition : un
+            // seul poll permet d'éprouver l'attente sans délai ni gros fichier.
+            let mut a = Box::pin(creer_travail(&e, id, "a.svg".into(), Format::Svg, Demande::default()));
+            let mut b = Box::pin(creer_travail(&e, Uuid::new_v4(), "b.svg".into(), Format::Svg, Demande::default()));
+            std::future::poll_fn(|cx| {
+                assert!(a.as_mut().poll(cx).is_pending());
+                assert!(b.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            }).await;
+            drop(garde);
+            for resultat in [a.await, b.await] {
+                assert!(matches!(resultat, Err((StatusCode::BAD_REQUEST, ("svg_decoupe_seulement", _)))));
+            }
+            assert_eq!(e.preparation.available_permits(), 1);
+            std::fs::remove_dir_all(&e.config.donnees).unwrap();
+        }
+
+        #[tokio::test]
+        async fn precontrole_panique_et_pdf_illisible_restent_signales() {
+            let e = etat("precontrole-explicite");
+            let preparation = Preparation::nouvelle(e.preparation.clone()).await.unwrap();
+            let resultat = preparation.executer::<_, Vec<controle::Alerte>>(|| panic!("panne de controle simulee")).await;
+            let alertes = resultat_precontrole(resultat);
+            assert_eq!(alertes, vec![controle::impossible("tache_interrompue")]);
+            drop(preparation);
+            assert_eq!(e.preparation.available_permits(), 1);
+            assert!(resultat_precontrole(Ok(vec![])).is_empty(), "un contrôle réussi sans alerte reste vide");
+            let id = Uuid::new_v4();
+            let rep = dossier(&e.config.donnees, id);
+            std::fs::create_dir_all(&rep).unwrap();
+            std::fs::write(rep.join("source.tmp"), b"%PDF-1.4\nfichier illisible\n%%EOF").unwrap();
+            // Rendu retenu : le précontrôle ne refuse pas le travail, et sa
+            // propre erreur est déjà conservée dans job.json.
+            let _rendu = e.rendu.attendre(e.rendu.inscrire(false)).await;
+            let t = creer_travail(&e, id, "incomplet.pdf".into(), Format::Pdf, Demande::default()).await.unwrap();
+            assert!(t.alertes.iter().any(|a| a.code == "precontrole_impossible" && a.detail == "pdf_illisible"));
+            assert_eq!(lire_travail(&e.config.donnees, id).unwrap().alertes, t.alertes);
+            std::fs::remove_dir_all(&e.config.donnees).unwrap();
+        }
+
+        #[tokio::test]
+        async fn preparation_reedition_attend_aussi_sa_place() {
+            use std::{future::Future, task::Poll};
+            let e = etat("preparation-reedition-attente");
+            let t: Travail = serde_json::from_value(serde_json::json!({ "id": Uuid::new_v4(), "nom": "x.pdf", "statut": "termine", "erreur": null, "cree_le": 0 })).unwrap();
+            let garde = e.preparation.clone().acquire_owned().await.unwrap();
+            let mut edition = Box::pin(reconstruire(&e, t));
+            // Fermer ensuite le sémaphore distingue une vraie attente de place
+            // d'un simple Pending d'entrée-sortie sur le fichier manquant.
+            std::future::poll_fn(|cx| {
+                assert!(edition.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            }).await;
+            e.preparation.close();
+            let reponse = edition.await;
+            assert_eq!(reponse.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            let corps = axum::body::to_bytes(reponse.into_body(), 1 << 20).await.unwrap();
+            let erreur: serde_json::Value = serde_json::from_slice(&corps).unwrap();
+            assert_eq!(erreur["code"], "erreur_interne");
+            assert!(erreur["detail"].as_str().unwrap().contains("semaphore closed"), "{erreur}");
+            drop(garde);
+            std::fs::remove_dir_all(&e.config.donnees).unwrap();
+        }
+
+        #[tokio::test]
+        async fn preparation_annulee_garde_sa_place_jusqu_a_la_fin_du_thread() {
+            let semaphore = Arc::new(Semaphore::new(1));
+            let preparation = Preparation::nouvelle(semaphore.clone()).await.unwrap();
+            let (debut, commence) = tokio::sync::oneshot::channel();
+            let (liberer, attendre) = std::sync::mpsc::channel();
+            let travail = tokio::spawn(async move {
+                preparation.executer(move || {
+                    let _ = debut.send(());
+                    attendre.recv().unwrap();
+                }).await
+            });
+            commence.await.unwrap();
+            travail.abort();
+            assert!(travail.await.unwrap_err().is_cancelled());
+            let refuse = semaphore.clone().try_acquire_owned().is_err();
+            // Toujours libérer le thread avant l'assertion, même si la mutation
+            // a rendu une place trop tôt : pas de test bloqué à la fermeture.
+            liberer.send(()).unwrap();
+            assert!(refuse, "une requête annulée ne libère pas une préparation encore en cours");
+            let suivant = tokio::time::timeout(Duration::from_secs(2), Preparation::nouvelle(semaphore.clone())).await.unwrap().unwrap();
+            drop(suivant);
+            assert_eq!(semaphore.available_permits(), 1);
+        }
+
+        #[tokio::test]
+        async fn preparation_en_echec_reste_reutilisable_sans_perdre_le_tampon() {
+            let semaphore = Arc::new(Semaphore::new(1));
+            let preparation = Preparation::nouvelle(semaphore.clone()).await.unwrap();
+            let pdf = Arc::new(vec![1_u8, 2, 3]);
+            let copie = pdf.clone();
+            let resultat = preparation.executer::<_, ()>(move || {
+                assert_eq!(copie.as_slice(), &[1, 2, 3]);
+                panic!("échec bloquant volontaire");
+            }).await;
+            assert!(resultat.unwrap_err().is_panic());
+            assert_eq!(pdf.as_slice(), &[1, 2, 3]);
+            assert_eq!(semaphore.available_permits(), 0, "la préparation possède encore sa garde");
+            assert!(preparation.lire_pdf(PathBuf::from("/chemin-inexistant-eko-rip/test.pdf")).await.is_err());
+            drop(preparation);
+            let suivant = Preparation::nouvelle(semaphore.clone()).await.unwrap();
+            assert_eq!(suivant.executer(|| 42).await.unwrap(), 42);
+        }
+
+        #[tokio::test]
+        async fn preparation_reutilise_le_pdf_fourni_et_priorise_l_original() {
+            let e = etat("preparation-tampon");
+            let rep = dossier(&e.config.donnees, Uuid::new_v4());
+            std::fs::create_dir_all(&rep).unwrap();
+            let preparation = Preparation::nouvelle(e.preparation.clone()).await.unwrap();
+            let mm = imbrication::PT_PAR_MM;
+            let pdf = Arc::new(imbrication::tests::pdf(100.0 * mm, 50.0 * mm, "1 0 0 0", (0.0, 0.0)));
+            let d = Demande { rotation_auto: false, reperage: reperage::Reperage::CadreCode, ..Default::default() };
+            let infos = || infos_travail(&e, Uuid::new_v4(), "x.pdf", &d, &Fiche::default());
+            // Aucun fichier source sur disque : les alertes doivent venir du tampon fourni.
+            let alertes = construire_source(&rep, Format::Pdf, &d, None, infos(), &preparation, Some(pdf.clone())).await.unwrap();
+            assert_eq!(alertes[0].detail, "100 × 50 mm");
+            let original = imbrication::tests::pdf(300.0 * mm, 100.0 * mm, "1 0 0 0", (0.0, 0.0));
+            std::fs::write(rep.join("source-original.pdf"), &original).unwrap();
+            let alertes = construire_source(&rep, Format::Pdf, &d, None, infos(), &preparation, Some(pdf)).await.unwrap();
+            assert_eq!(alertes[0].detail, "300 × 100 mm", "une réédition ne repart pas du produit préparé");
+            assert_eq!(std::fs::read(rep.join("source.pdf")).unwrap(), original);
+            std::fs::remove_dir_all(&e.config.donnees).unwrap();
+        }
+
+        #[tokio::test]
+        async fn preparation_reutilise_les_octets_normalises_avant_edition() {
+            use lopdf::{Document, Object};
+            let e = etat("preparation-normalisee");
+            let mut doc = Document::load_mem(&imbrication::tests::pdf(200.0, 100.0, "1 0 0 0", (0.0, 0.0))).unwrap();
+            let page = *doc.get_pages().get(&1).unwrap();
+            doc.get_dictionary_mut(page).unwrap().set("CropBox", Object::Array(vec![0.into(), 0.into(), 100.into(), 50.into()]));
+            let mut source = vec![];
+            doc.save_to(&mut source).unwrap();
+            let d = Demande { dpi: 36, rotation_auto: false, edition: edition::Edition { echelle: 200.0, ..Default::default() }, ..Default::default() };
+            let t = super::regression_geometrie::rendre(&e, source, d).await;
+            let produit = std::fs::read(dossier(&e.config.donnees, t.id).join("source.pdf")).unwrap();
+            assert_eq!(imbrication::taille_page(&produit, 1).unwrap(), imbrication::Taille { largeur: 200.0, hauteur: 100.0 }, "édition depuis la CropBox normalisée, pas depuis les anciennes dimensions");
+            assert_eq!(e.preparation.available_permits(), 1);
+            std::fs::remove_dir_all(&e.config.donnees).unwrap();
+        }
+    }
+
     mod controle_d_acces {
         use super::*;
         use axum::body::Body;
@@ -6007,7 +6289,7 @@ mod tests {
                 acces_navigateur: false,
             };
             let machines = std::sync::RwLock::new(machines::catalogue_initial(&config.plotter, &config.plotter_stty, None));
-            Arc::new(Etat { config, rendu: rendus::Rendus::new(1), file: Default::default(), reglages: Default::default(), sessions: Default::default(), machines })
+            Arc::new(Etat { config, preparation: Arc::new(Semaphore::new(1)), rendu: rendus::Rendus::new(1), file: Default::default(), reglages: Default::default(), sessions: Default::default(), machines })
         }
 
         pub(super) async fn appel(e: &Partage, methode: &str, uri: &str, cookie: Option<&str>, corps: Option<serde_json::Value>) -> Response {
@@ -6876,7 +7158,7 @@ mod tests {
             let e = etat("seuil");
             let mut config = e.config.clone();
             config.seuil_libre = u64::MAX / 2;
-            let e2: Partage = Arc::new(Etat { config, rendu: rendus::Rendus::new(1), file: Default::default(), reglages: Default::default(), sessions: Default::default(), machines: std::sync::RwLock::new(e.machines.read().unwrap().clone()) });
+            let e2: Partage = Arc::new(Etat { config, preparation: Arc::new(Semaphore::new(1)), rendu: rendus::Rendus::new(1), file: Default::default(), reglages: Default::default(), sessions: Default::default(), machines: std::sync::RwLock::new(e.machines.read().unwrap().clone()) });
             let id = Uuid::new_v4();
             let rep = dossier(&e2.config.donnees, id);
             std::fs::create_dir_all(&rep).unwrap();
@@ -6910,7 +7192,7 @@ mod tests {
             // Sous le seul seuil bas : accepté, avec l'alerte.
             let mut config = e2.config.clone();
             (config.seuil_libre, config.seuil_alerte) = (0, u64::MAX / 2);
-            let e3: Partage = Arc::new(Etat { config, rendu: rendus::Rendus::new(1), file: Default::default(), reglages: Default::default(), sessions: Default::default(), machines: std::sync::RwLock::new(e.machines.read().unwrap().clone()) });
+            let e3: Partage = Arc::new(Etat { config, preparation: Arc::new(Semaphore::new(1)), rendu: rendus::Rendus::new(1), file: Default::default(), reglages: Default::default(), sessions: Default::default(), machines: std::sync::RwLock::new(e.machines.read().unwrap().clone()) });
             let id = deposer();
             let t = creer_travail(&e3, id, "bas.pdf".into(), Format::Pdf, Demande { mode: Mode::Imprimer, dpi: 36, ..Default::default() }).await.unwrap_or_else(|(s, r)| panic!("refusé : {s} {r:?}"));
             assert!(matches!(t.statut, Statut::EnAttente) && t.alertes.iter().any(|a| a.code == "espace_disque_bas"), "{:?}", t.alertes.iter().map(|a| &a.code).collect::<Vec<_>>());
@@ -7960,7 +8242,7 @@ mod tests {
         async fn rendus_paralleles_dans_l_ordre_de_depot() {
             let base = etat("rendus-paralleles");
             let machines = std::sync::RwLock::new(base.machines.read().unwrap().clone());
-            let e: Partage = Arc::new(Etat { config: Config { rendus: 4, ..base.config.clone() }, rendu: rendus::Rendus::new(4), file: Default::default(), reglages: Default::default(), sessions: Default::default(), machines });
+            let e: Partage = Arc::new(Etat { config: Config { rendus: 4, ..base.config.clone() }, preparation: Arc::new(Semaphore::new(1)), rendu: rendus::Rendus::new(4), file: Default::default(), reglages: Default::default(), sessions: Default::default(), machines });
             let d = Demande { dpi: 36, auto: reglages::Auto { imprimer: true, ..Default::default() }, ..Default::default() };
             let depot = e.config.donnees.join("depot");
             std::fs::create_dir_all(&depot).unwrap();
@@ -8162,9 +8444,9 @@ mod tests {
             let rep = dossier(&e.config.donnees, t.id);
             assert_eq!(t.pages.len(), 6, "3 × 2 tuiles");
             let (l, h) = (3040.0 / 3.0, 1010.0);
-            for k in 0..6 {
+            for (k, page) in t.pages.iter().enumerate().take(6) {
                 let (i, j) = (k % 3, k / 3);
-                let tuile = t.pages[k].tuile.as_ref().expect("tuile");
+                let tuile = page.tuile.as_ref().expect("tuile");
                 assert_eq!((tuile.numero, tuile.colonne, tuile.rangee, tuile.colonnes, tuile.rangees), (k + 1, i + 1, j + 1, 3, 2));
                 // Rangée 1 en haut : y de 990 à 2000 mm ; rangée 2 de 0 à 1010.
                 let (x0, y0) = (i as f64 * (l - 20.0), if j == 0 { 990.0 } else { 0.0 });
@@ -9032,7 +9314,7 @@ mod tests {
         /// Le serveur relu depuis son dossier de données, comme après un redémarrage.
         fn redemarrer(e: &Partage) -> Partage {
             let machines = machines::lire(&e.config.donnees).unwrap_or_else(|| e.machines.read().unwrap().clone());
-            Arc::new(Etat { config: e.config.clone(), rendu: rendus::Rendus::new(1), file: std::sync::Mutex::new(file::File::lire(&e.config.donnees)), reglages: Default::default(), sessions: Default::default(), machines: std::sync::RwLock::new(machines) })
+            Arc::new(Etat { config: e.config.clone(), preparation: Arc::new(Semaphore::new(1)), rendu: rendus::Rendus::new(1), file: std::sync::Mutex::new(file::File::lire(&e.config.donnees)), reglages: Default::default(), sessions: Default::default(), machines: std::sync::RwLock::new(machines) })
         }
 
         pub(super) async fn json(r: Response) -> serde_json::Value {

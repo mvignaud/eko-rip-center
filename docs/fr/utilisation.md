@@ -309,6 +309,10 @@ polices non incorporées (une autre sera prise au rendu : vectoriser le texte ou
 incorporer la police) et les images de moins de 100 ppi à leur taille imprimée. Le
 contrôle préalable de la découpe ajoute les siennes (voir [Découpe](#découpe)). Le
 travail part quand même : c'est à l'opérateur de juger.
+Si le précontrôle ne peut pas lire le PDF ou si sa tâche est interrompue, une alerte
+« Pré-vérification impossible » reste sur le travail. Une page dont le contenu ne peut
+pas être entièrement vérifié porte une alerte « Pré-vérification incomplète » avec son
+numéro. Les autres alertes sont conservées : l'absence de résultat n'est pas un contrôle réussi.
 
 **Fiche travail** (inspecteur, repliée sous son titre, avec son résumé) : **N° de
 commande**, **Client**, **Société**, **Quantité due**, **Échéance** (case à cocher, puis
