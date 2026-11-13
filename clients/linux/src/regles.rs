@@ -140,6 +140,11 @@ impl Etat {
         let w = fenetre.clone();
         annuler.connect_clicked(move |_| w.close());
         let (moi, w) = (self.clone(), fenetre.clone());
+        // Le message d'erreur disparaît dès qu'on corrige un champ.
+        for champ in [&motif, &pmin, &pmax, &gmin, &gmax] {
+            let e = erreur.clone();
+            champ.connect_changed(move |_| e.set_visible(false));
+        }
         valider.connect_clicked(move |_| {
             let petit = bornes(&pmin.text(), &pmax.text());
             let grand = bornes(&gmin.text(), &gmax.text());
