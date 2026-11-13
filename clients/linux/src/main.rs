@@ -16,6 +16,7 @@ mod machines;
 mod modele;
 mod notifications_cloud;
 mod rapport;
+mod regles;
 mod systeme;
 mod telemetrie;
 mod travaux;

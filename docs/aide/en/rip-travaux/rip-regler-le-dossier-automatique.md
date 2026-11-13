@@ -27,6 +27,10 @@ You need an administrator account. The presets the rules must apply already exis
    ![Automatic folder rules block with the name tag pattern and the Add a rule and Save buttons](../../images/rip-systeme-regles-dossier-auto.png)
 8. Drop a file in `entrees-auto/` to check.
 
+## On Linux: native screen
+
+In the Linux client, open the main menu then **Règles de dossiers…** (*Folder rules*): the rules are listed in their trial order. Click a rule to edit it, use **Monter** / **Descendre** (*Up* / *Down*) to order it, the trash can to delete it, **Ajouter une règle** (*Add a rule*) to create one, then **Enregistrer** (*Save*). The fields and checks are the ones described above.
+
 ## Good to know
 
 - Example: `BACHE_*` → Banner; `*.pdf`, long side from 2000 to empty → Large format; `*` → Vinyl.

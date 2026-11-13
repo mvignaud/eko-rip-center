@@ -187,6 +187,15 @@ impl Client {
         self.json("/api/reglages")
     }
 
+    /// Règles de dossiers surveillés (`/api/regles`), dans leur ordre d'application.
+    pub fn regles(&self) -> Resultat<Vec<crate::regles::Regle>> {
+        self.json("/api/regles")
+    }
+
+    pub fn enregistrer_regles(&self, regles: &[crate::regles::Regle]) -> Resultat<()> {
+        self.envoyer_json("POST", "/api/regles", serde_json::json!(regles))
+    }
+
     /// Aperçu PNG d'une page (numérotée à partir de 1).
     pub fn apercu(&self, travail: &str, page: usize) -> Resultat<Vec<u8>> {
         let rep = self.verifier(self.requete("GET", &format!("/api/travaux/{travail}/pages/{page}/apercu.png")).call())?;
