@@ -184,6 +184,7 @@ impl Fenetre {
         titre_pile.add_named(&titre_page, Some("titre"));
 
         let menu = gio::Menu::new();
+        menu.append(Some("Règles de dossiers…"), Some("win.regles"));
         menu.append(Some("Administration…"), Some("win.administration"));
         menu.append(Some("Signaler un problème…"), Some("win.signaler"));
         menu.append(Some("Changer de serveur…"), Some("win.changer-serveur"));
@@ -408,6 +409,7 @@ impl Fenetre {
         ajouter("documentation", |f| f.ouvrir_adresse(URL_DOCUMENTATION));
         ajouter("guide", |f| f.ouvrir_adresse(URL_GUIDE));
         ajouter("administration", |f| f.administration());
+        ajouter("regles", crate::regles::ouvrir);
         // « Notifications du cloud » : case à cocher du menu, activée par défaut.
         let bascule = gio::SimpleAction::new_stateful("notifications-cloud", None, &notifications_cloud_actives().to_variant());
         let faible = Rc::downgrade(self);
@@ -490,11 +492,15 @@ impl Fenetre {
 
     // --- Outils ---
 
-    fn toast(&self, message: &str) {
+    pub(crate) fn fenetre_gtk(&self) -> adw::ApplicationWindow {
+        self.fen.clone()
+    }
+
+    pub(crate) fn toast(&self, message: &str) {
         self.toasts.add_toast(adw::Toast::builder().title(glib::markup_escape_text(message)).timeout(5).build());
     }
 
-    fn erreur(self: &Rc<Self>, e: &Erreur) {
+    pub(crate) fn erreur(self: &Rc<Self>, e: &Erreur) {
         if e.session_perdue() {
             self.arreter_minuterie();
             if self.client.borrow().as_ref().is_some_and(|c| c.est_cloud()) {
@@ -508,7 +514,7 @@ impl Fenetre {
     }
 
     /// Lance `travail` dans un fil à part et rend le résultat au fil GTK.
-    fn lancer_res<T: Send + 'static>(self: &Rc<Self>, travail: impl FnOnce(Arc<Client>) -> Resultat<T> + Send + 'static, suite: impl FnOnce(&Rc<Self>, Resultat<T>) + 'static) {
+    pub(crate) fn lancer_res<T: Send + 'static>(self: &Rc<Self>, travail: impl FnOnce(Arc<Client>) -> Resultat<T> + Send + 'static, suite: impl FnOnce(&Rc<Self>, Resultat<T>) + 'static) {
         let Some(client) = self.client.borrow().clone() else { return };
         let moi = self.clone();
         glib::spawn_future_local(async move {
@@ -518,7 +524,7 @@ impl Fenetre {
     }
 
     /// Comme `lancer_res`, avec les erreurs affichées en toast (ou retour à la connexion).
-    fn lancer<T: Send + 'static>(self: &Rc<Self>, travail: impl FnOnce(Arc<Client>) -> Resultat<T> + Send + 'static, suite: impl FnOnce(&Rc<Self>, T) + 'static) {
+    pub(crate) fn lancer<T: Send + 'static>(self: &Rc<Self>, travail: impl FnOnce(Arc<Client>) -> Resultat<T> + Send + 'static, suite: impl FnOnce(&Rc<Self>, T) + 'static) {
         self.lancer_res(travail, move |moi, r| match r {
             Ok(v) => suite(moi, v),
             Err(e) => moi.erreur(&e),

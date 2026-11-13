@@ -25,6 +25,10 @@ Il vous faut un compte administrateur. Les réglages que les règles doivent app
    ![Bloc Règles du dossier automatique avec le motif à balises du nom et les boutons Ajouter une règle et Enregistrer](../images/rip-systeme-regles-dossier-auto.png)
 8. Déposez un fichier dans `entrees-auto/` pour vérifier.
 
+## Sous Linux : écran natif
+
+Dans le client Linux, ouvrez le menu principal puis **Règles de dossiers…** : la liste des règles s'affiche dans leur ordre d'essai. Cliquez une règle pour la modifier, utilisez **Monter** / **Descendre** pour l'ordonner, la corbeille pour la supprimer, **Ajouter une règle** pour en créer une, puis **Enregistrer**. Les champs et les contrôles sont ceux décrits ci-dessus.
+
 ## Bon à savoir
 
 - Exemple : `BACHE_*` → Bâche ; `*.pdf`, grand côté de 2000 à vide → Grand format ; `*` → Vinyle.
