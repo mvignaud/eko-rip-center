@@ -1,4 +1,4 @@
-E-KO RIP Center is a free, open-source wide-format printing RIP. A **server** installed on a Linux
+E-KO RIP Center is a free, open-source printing RIP for wide-format printers and sheet-fed presses. A **server** installed on a Linux
 PC in the print shop receives the files, calculates the renders and drives the printers and
 cutters. Workstations connect to it with the Mac, Linux or Windows **client**; the **mobile app**
 follows production; **E-KO RIP Cloud** gives access to the shop from outside.

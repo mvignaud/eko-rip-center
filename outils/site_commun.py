@@ -65,7 +65,7 @@ MENU = {
 
 TEXTES = {
     "fr": {"menu": "Menu", "telecharger": "Télécharger", "contact": "Contact", "accueil": "E-KO RIP Center, accueil",
-           "slogan": "Le RIP grand format libre qui pilote tout l'atelier : rendu, couleur, blanc, découpe et machines. "
+           "slogan": "Le RIP libre qui pilote tout l'atelier : grand format, presses feuille à feuille et découpe. "
                      "Conçu et éprouvé dans un atelier d'impression du Gers.",
            "colonnes": [
                ("Logiciel", [("/#fonctionnalites", "Fonctionnalités"), ("/telecharger/", "Télécharger"), ("/app/", "Application mobile"),
