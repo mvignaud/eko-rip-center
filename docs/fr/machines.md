@@ -11,6 +11,7 @@ des fonctions est dans [l'utilisation](utilisation.md), l'exploitation du serveu
 |---|---|---|
 | **Imprimantes** | [Epson SureColor SC-S80600](machines/epson-sc-s80600.md) | l'impression (pilote direct) |
 | | [Roland VersaCAMM VP-300 / VP-540](machines/roland-versacamm.md) | la découpe (imprimante-découpeuse) |
+| | [Canon imagePRESS C750](machines/canon-imagepress-c750.md) | l'impression feuille à feuille (IPP, PDF composé et imposé) |
 | **Plotters de découpe** | [Mutoh Kona 1650](machines/mutoh-kona.md) | la découpe, avec repérage |
 | | [Graphtec FC7000](machines/graphtec-fc7000.md) | la découpe |
 | **Tables de découpe** | [aucune pour l'instant](machines/tables-de-decoupe.md) | |

@@ -11,6 +11,7 @@ and the words in the [glossary](glossary.md).
 |---|---|---|
 | **Printers** | [Epson SureColor SC-S80600](machines/epson-sc-s80600.md) | printing (direct driver) |
 | | [Roland VersaCAMM VP-300 / VP-540](machines/roland-versacamm.md) | cutting (printer/cutter) |
+| | [Canon imagePRESS C750](machines/canon-imagepress-c750.md) | sheet-fed printing (IPP, composed and imposed PDF) |
 | **Cutting plotters** | [Mutoh Kona 1650](machines/mutoh-kona.md) | cutting, with registration |
 | | [Graphtec FC7000](machines/graphtec-fc7000.md) | cutting |
 | **Cutting tables** | [none yet](machines/cutting-tables.md) | |

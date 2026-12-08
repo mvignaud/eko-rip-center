@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>E-KO RIP Center : le RIP grand format libre, pensé par un atelier</title>
-<meta name="description" content="E-KO RIP Center rend vos PDF en plaques d'encre CMJN, blanc et argent, prépare l'impression et la découpe et pilote les machines de l'atelier. Serveur Linux, clients Mac, Linux et Windows, accès à distance sans VPN.">
+<title>E-KO RIP Center : le RIP libre qui pilote tout l'atelier, du grand format aux presses feuille à feuille</title>
+<meta name="description" content="E-KO RIP Center rend vos PDF en plaques d'encre CMJN, blanc et argent, impose et compose vos documents pour les presses feuille à feuille, prépare la découpe et pilote toutes les machines de l'atelier. Serveur Linux, clients Mac, Linux et Windows, accès à distance sans VPN.">
 <link rel="canonical" href="https://e-ko.rip/">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/assets/img/icone.svg" type="image/svg+xml">
@@ -12,7 +12,7 @@
 <meta name="theme-color" content="#0a84ff">
 <meta property="og:type" content="website">
 <meta property="og:title" content="E-KO RIP Center">
-<meta property="og:description" content="Le RIP grand format qui pilote l'atelier : rendu, blanc, argent, découpe, file des machines, pont ERP et accès à distance.">
+<meta property="og:description" content="Le RIP qui pilote tout l'atelier : grand format, presses feuille à feuille, imposition, découpe, file des machines, pont ERP et accès à distance.">
 <meta property="og:url" content="https://e-ko.rip/">
 <meta property="og:image" content="https://e-ko.rip/assets/img/linux-travaux.webp">
 <link rel="stylesheet" href="/assets/style.css">
@@ -25,7 +25,7 @@
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
 {"@type":"Question","name":"E-KO RIP Center est-il vraiment gratuit ?","acceptedAnswer":{"@type":"Answer","text":"Oui. Le serveur et les clients sont gratuits, sans licence par poste, sans clé matérielle ni serveur d'activation. Le code est publié sous licence AGPL-3.0. Seul le Cloud E-KO RIP, pour piloter l'atelier à distance, devient payant au-delà d'un petit atelier."}},
-{"@type":"Question","name":"Quelles machines sont prises en charge ?","acceptedAnswer":{"@type":"Answer","text":"Des imprimantes grand format et des découpeuses, en pilote direct, en HP-GL, par IPP ou CUPS, ou par dépôt de fichiers dans un dossier. La liste à jour est sur https://e-ko.rip/compatibilite/."}},
+{"@type":"Question","name":"Quelles machines sont prises en charge ?","acceptedAnswer":{"@type":"Answer","text":"Des imprimantes grand format, des presses numériques feuille à feuille et des découpeuses, en pilote direct, en HP-GL, par IPP ou CUPS, ou par dépôt de fichiers dans un dossier. La liste à jour est sur https://e-ko.rip/compatibilite/."}},
 {"@type":"Question","name":"Sur quoi tourne le RIP ?","acceptedAnswer":{"@type":"Answer","text":"Le serveur tourne sous Ubuntu ou Debian 64 bits et s'installe par un dépôt APT signé. Chaque poste utilise un client natif pour macOS, Linux ou Windows."}},
 {"@type":"Question","name":"Peut-on suivre la production hors de l'atelier ?","acceptedAnswer":{"@type":"Answer","text":"Oui, avec le Cloud E-KO RIP : les clients et l'application mobile se connectent au serveur de l'atelier sans VPN, et les alertes des machines arrivent sur le téléphone."}},
 {"@type":"Question","name":"Le RIP remplace-t-il mon RIP actuel du jour au lendemain ?","acceptedAnswer":{"@type":"Answer","text":"Pas forcément. Beaucoup d'ateliers le font tourner à côté de leur RIP actuel, machine par machine. La feuille de route publique dit ce qui est fait, en cours et planifié."}},
@@ -90,8 +90,8 @@
   <div class="conteneur">
     <div class="rosace apparait" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <p class="apparait"><span class="pastille">Version <span data-derniere-version>0.30</span> · Gratuit · Open source (AGPL-3.0)</span></p>
-    <h1 class="apparait">Le RIP grand format<br><span class="degrade">qui pilote tout l'atelier.</span></h1>
-    <p class="chapo apparait">E-KO RIP Center reçoit vos PDF, les rend en plaques d'encre CMJN, blanc et argent, prépare l'impression et la découpe, et parle directement à vos machines. Un serveur Linux au cœur de l'atelier, une vraie application sur chaque poste.</p>
+    <h1 class="apparait">Le RIP libre<br><span class="degrade">qui pilote tout l'atelier.</span></h1>
+    <p class="chapo apparait">E-KO RIP Center reçoit vos PDF, les rend en plaques d'encre CMJN, blanc et argent pour le grand format, les impose et les compose pour les presses feuille à feuille, prépare la découpe, et parle directement à vos machines. Un serveur Linux au cœur de l'atelier, une vraie application sur chaque poste.</p>
     <div class="actions apparait">
       <a class="bouton bouton-plein" href="/telecharger/">Télécharger gratuitement</a>
       <a class="bouton bouton-clair" href="#fonctionnement">Comment ça marche</a>
@@ -165,7 +165,7 @@
     <div class="section-titre apparait">
       <span class="surtitre">Fonctionnalités</span>
       <h2>Tout ce qu'il faut entre le PDF et la machine.</h2>
-      <p>Pensé dans un atelier d'impression numérique grand format, pour les opérateurs qui lancent des travaux toute la journée.</p>
+      <p>Pensé dans un atelier d'impression numérique, du grand format aux presses feuille à feuille, pour les opérateurs qui lancent des travaux toute la journée.</p>
     </div>
     <div class="grille">
       <article class="tuile apparait" style="--t:var(--cyan)">
@@ -188,6 +188,21 @@
         <h3>Imposition et planches</h3>
         <p>Mosaïque en lés avec recouvrement, imbrication automatique selon les contours, step &amp; repeat, imbrication en file, pose manuelle aimantée, gabarits et données variables par CSV.</p>
       </article>
+      <article class="tuile apparait" style="--t:var(--cyan)">
+        <div class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H5z"/><path d="M19 4h-6v14a2 2 0 0 1 2-2h4z"/></svg></div>
+        <h3>Presses feuille à feuille</h3>
+        <p>Imposition en grille avec fond perdu et traits de coupe, livrets piqués avec retrait du dos, cahiers de dos carré, couper et empiler. Le PDF terminé part à la presse avec son recto verso, son magasin papier et ses finitions.</p>
+      </article>
+      <article class="tuile apparait" style="--t:var(--magenta)">
+        <div class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg></div>
+        <h3>Documents composés</h3>
+        <p>Chapitres qui commencent à droite, pages blanches, intercalaires à onglet, papiers mixtes (couverture, annexes dans un autre magasin) et numérotation, avant l'imposition.</p>
+      </article>
+      <article class="tuile apparait" style="--t:var(--accent)">
+        <div class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h6M7 14h10"/></svg></div>
+        <h3>Publipostage et données variables</h3>
+        <p>Une fiche par ligne d'un fichier CSV, une fiche par case ou par feuille, avec plage de fiches et échantillon pour l'épreuve avant le tirage.</p>
+      </article>
       <article class="tuile apparait" style="--t:#ff9f0a">
         <div class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg></div>
         <h3>Découpe intégrée</h3>
@@ -196,7 +211,7 @@
       <article class="tuile apparait" style="--t:#30d158">
         <div class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg></div>
         <h3>Pilotage direct des machines</h3>
-        <p>Epson SureColor SC-S80600 en ESC/P2 par le réseau, découpeuses Mutoh Kona, Graphtec et Roland. Aussi : IPP, dossier, renvoi vers un autre RIP E-KO, et pools de machines identiques.</p>
+        <p>Epson SureColor SC-S80600 en ESC/P2 par le réseau, presse Canon imagePRESS C750 par IPP, découpeuses Mutoh Kona, Graphtec et Roland. Aussi : IPP, dossier, renvoi vers un autre RIP E-KO, et pools de machines identiques.</p>
       </article>
       <article class="tuile apparait" style="--t:var(--cyan)">
         <div class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5 12 16l2.5-2.5"/></svg></div>
@@ -487,7 +502,7 @@ cargo run --release -p eko-rip-serveur</pre>
     </div>
     <div class="faq apparait">
       <details><summary>E-KO RIP Center est-il vraiment gratuit ?</summary><p>Oui. Le serveur et les clients sont gratuits, sans licence par poste, sans clé matérielle ni serveur d'activation. Le code est publié sous licence AGPL-3.0. Seul le <a href="/cloud/">Cloud E-KO RIP</a>, pour piloter l'atelier à distance, devient payant au-delà d'un petit atelier.</p></details>
-      <details><summary>Quelles machines sont prises en charge ?</summary><p>Des imprimantes grand format et des découpeuses, en pilote direct, en HP-GL, par IPP ou CUPS, ou par dépôt de fichiers dans un dossier. La liste à jour et l'état de chaque pilote sont sur la page <a href="/compatibilite/">Machines compatibles</a>. Il manque la vôtre ? <a href="/compatibilite/#demande">Demandez un pilote</a>.</p></details>
+      <details><summary>Quelles machines sont prises en charge ?</summary><p>Des imprimantes grand format, des presses numériques feuille à feuille et des découpeuses, en pilote direct, en HP-GL, par IPP ou CUPS, ou par dépôt de fichiers dans un dossier. La liste à jour et l'état de chaque pilote sont sur la page <a href="/compatibilite/">Machines compatibles</a>. Il manque la vôtre ? <a href="/compatibilite/#demande">Demandez un pilote</a>.</p></details>
       <details><summary>Sur quoi tourne le RIP ?</summary><p>Le serveur tourne sous Ubuntu ou Debian 64 bits et s'installe par un dépôt APT signé. Chaque poste utilise un client natif pour macOS, Linux ou Windows. Le détail est dans les <a href="/prerequis/">pré-requis</a>.</p></details>
       <details><summary>Peut-on suivre la production hors de l'atelier ?</summary><p>Oui, avec le <a href="/cloud/">Cloud E-KO RIP</a> : les clients et l'<a href="/app/">application mobile</a> se connectent au serveur de l'atelier sans VPN, et les alertes des machines arrivent sur le téléphone.</p></details>
       <details><summary>Le RIP remplace-t-il mon RIP actuel du jour au lendemain ?</summary><p>Pas forcément. Beaucoup d'ateliers le font tourner à côté de leur RIP actuel, machine par machine. La <a href="/feuille-de-route/">feuille de route</a> publique dit ce qui est fait, en cours et planifié, et nos <a href="/blog/categorie/comparatifs/">comparatifs</a> aident à décider.</p></details>
@@ -519,7 +534,7 @@ cargo run --release -p eko-rip-serveur</pre>
   <div class="conteneur pied-grille">
     <div class="pied-marque">
       <a class="marque" href="/"><img src="/assets/img/icone.svg" alt="" width="30" height="30">E-KO RIP Center</a>
-      <p>Le RIP grand format libre qui pilote tout l&#x27;atelier : rendu, couleur, blanc, découpe et machines. Conçu et éprouvé dans un atelier d&#x27;impression du Gers.</p>
+      <p>Le RIP libre qui pilote tout l&#x27;atelier : grand format, presses feuille à feuille et découpe. Conçu et éprouvé dans un atelier d&#x27;impression du Gers.</p>
       <p><a class="bouton bouton-plein bouton-petit" href="/telecharger/">Télécharger</a> <a class="bouton bouton-clair bouton-petit" href="/contact/">Contact</a></p>
     </div>
     <nav aria-label="Logiciel"><h2>Logiciel</h2><a href="/#fonctionnalites">Fonctionnalités</a><a href="/telecharger/">Télécharger</a><a href="/app/">Application mobile</a><a href="/cloud/">Cloud et tarifs</a><a href="/feuille-de-route/">Feuille de route</a><a href="/changelog/">Nouveautés</a></nav>

@@ -17,6 +17,7 @@ machines	fr/machines.md	Toutes les machines	Les imprimantes, plotters et tables 
 === Imprimantes
 epson-sc-s80600:machines/epson-sc-s80600	fr/machines/epson-sc-s80600.md	Epson SureColor SC-S80600	Brancher et régler l'Epson SC-S80600 : pilote direct, supports, média chargé, ennuis courants.
 roland-versacamm:machines/roland-versacamm	fr/machines/roland-versacamm.md	Roland VersaCAMM VP-300 / VP-540	Brancher la Roland VersaCAMM et lui envoyer la découpe par le réseau.
+canon-imagepress-c750:machines/canon-imagepress-c750	fr/machines/canon-imagepress-c750.md	Canon imagePRESS C750	Brancher la presse numérique Canon imagePRESS C750 : sonde, imposition, composition, finitions.
 === Plotters de découpe
 mutoh-kona:machines/mutoh-kona	fr/machines/mutoh-kona.md	Mutoh Kona 1650	Brancher le Kona en USB, régler la découpe et le repérage par cadre et code-barres.
 graphtec-fc7000:machines/graphtec-fc7000	fr/machines/graphtec-fc7000.md	Graphtec FC7000	Brancher la Graphtec FC7000 et lui envoyer la découpe en HP-GL.

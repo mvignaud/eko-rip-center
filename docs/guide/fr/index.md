@@ -1,4 +1,4 @@
-E-KO RIP Center est un RIP d'impression grand format libre et gratuit. Un **serveur** installé
+E-KO RIP Center est un RIP d'impression libre et gratuit, du grand format aux presses feuille à feuille. Un **serveur** installé
 sur un PC Linux de l'atelier reçoit les fichiers, calcule les rendus et pilote les imprimantes et
 les découpeuses. Les postes de travail s'y connectent avec le **client** Mac, Linux ou Windows ;
 l'**application mobile** suit la production ; le **Cloud E-KO RIP** donne accès à l'atelier

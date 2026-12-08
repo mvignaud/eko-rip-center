@@ -1,7 +1,7 @@
 ---
 titre: Feuille de route
 description: Ce que le RIP libre E-KO RIP Center a fait, ce qui est en cours et ce qui est planifié. Page publique, mise à jour à chaque version, sans date promise.
-maj: 2026-11-08
+maj: 2026-12-08
 ---
 La feuille de route d'E-KO RIP Center est publique. Nous la tenons à jour à chaque version : une fonction passe de « Planifié » à « En cours », puis à « Fait ». Les dates ne sont pas promises, car beaucoup de points attendent un essai sur une vraie machine à l'atelier. Il vous manque une fonction ? Demandez-la par [/contact/](/contact/). Il vous manque une machine ? Dites-le sur [/compatibilite/](/compatibilite/). Le code et les tickets sont sur [GitHub](https://github.com/mvignaud/eko-rip-center).
 
@@ -80,6 +80,9 @@ La feuille de route d'E-KO RIP Center est publique. Nous la tenons à jour à ch
 - **Barre de couleurs et bande de contrôle en marge** : vous imprimez vos repères de contrôle avec le travail pour vérifier la couleur à la sortie.
 - **Code-barres 1D en marge** : en plus du QR code, un code-barres lisible par vos lecteurs d'atelier.
 - **Repères de massicot** : les traits de coupe pour massicot automatique sont générés avec leur espacement et leur épaisseur.
+- **Imposition pour presses feuille à feuille** : grille avec fond perdu et traits de coupe, livret piqué avec retrait du dos, cahiers de dos carré, couper et empiler.
+- **Composition de documents** : chapitres qui commencent à droite, pages blanches, intercalaires à onglet, papiers mixtes et numérotation.
+- **Publipostage sur feuilles** : une fiche par case ou par feuille, avec plage de fiches et échantillon d'épreuve.
 
 ### Découpe
 - **Matière de découpe associée au support** : choisir le support suffit à régler la matière sur les découpeuses qui en proposent.
@@ -92,6 +95,7 @@ La feuille de route d'E-KO RIP Center est publique. Nous la tenons à jour à ch
 ### Pilotes de machines
 - **Blanc et argent sur l'Epson** : les encres spéciales partent directement vers la machine, après une capture d'un travail réel.
 - **Autres résolutions d'impression** : 360 × 720, 720 × 1440 et 1440 × 1440, avec protection de la rotation automatique quand les points ne sont pas carrés.
+- **Presse numérique Canon imagePRESS C750** : envoi des PDF imposés par IPP, magasin papier, finitions et contrôle des consignes d'après ce que la presse annonce ; l'essai sur la machine reste à faire.
 - **Impression sur Roland VersaCAMM** : l'impression complète la découpe déjà en essai, une fois le flux de la machine étudié.
 - **Imprimantes d'autres marques** : nous ajoutons les imprimantes grand format une à une, selon vos demandes sur la page compatibilité.
 - **Détection des machines sur le réseau** : le RIP repère les imprimantes de l'atelier et propose de les ajouter.

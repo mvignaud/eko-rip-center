@@ -40,7 +40,7 @@ GENRES = _doc.LANGUES["fr"]["t"]["genres"]
 
 CATEGORIES = {"Guides": "guides", "Couleur": "couleur", "Atelier": "atelier", "Logiciel": "logiciel", "Comparatifs": "comparatifs"}
 DESCRIPTIONS_CAT = {
-    "Guides": "Comprendre et choisir un RIP grand format : les bases, les critères, la méthode.",
+    "Guides": "Comprendre et choisir un RIP d'atelier : les bases, les critères, la méthode.",
     "Couleur": "Profils ICC, blanc, argent, étalonnage du gris et linéarisation : la couleur maîtrisée.",
     "Atelier": "Impression, découpe, repérage et pilotage à distance : le quotidien de la production.",
     "Logiciel": "Open source, ERP, intégrations : ce qu'il y a sous le capot d'E-KO RIP Center.",
@@ -277,7 +277,7 @@ def page_article(a, articles):
       {f'<nav class="billet-toc" aria-label="Dans cet article"><p>Dans cet article</p><ol>{toc}</ol></nav>' if toc else ""}
       <div class="billet-cta">
         <p><strong>E-KO RIP Center</strong></p>
-        <p>Le RIP grand format libre et gratuit qui pilote tout l'atelier.</p>
+        <p>Le RIP libre et gratuit qui pilote tout l'atelier : grand format, presses feuille à feuille et découpe.</p>
         <a class="bouton bouton-plein bouton-petit" href="/telecharger/">Télécharger</a>
         <a class="bouton bouton-clair bouton-petit" href="/contact/">Poser une question</a>
       </div>
@@ -366,7 +366,7 @@ def rss(articles):
   <title>Blog E-KO RIP Center</title>
   <link>{URL}/blog/</link>
   <atom:link href="{URL}/blog/rss.xml" rel="self" type="application/rss+xml"/>
-  <description>Guides d'atelier, couleur, découpe et comparatifs autour du RIP grand format libre E-KO RIP Center.</description>
+  <description>Guides d'atelier, couleur, découpe et comparatifs autour du RIP libre E-KO RIP Center.</description>
   <language>fr-FR</language>
   <lastBuildDate>{maintenant}</lastBuildDate>
 {items}</channel>
@@ -471,7 +471,7 @@ def llms(articles):
                    for cat, lst in par_cat.items())
     return f"""# E-KO RIP Center
 
-> E-KO RIP Center est un RIP d'impression grand format libre et gratuit (licence AGPL-3.0), édité par GOLDEN PRINT (France). Un serveur Linux (Ubuntu ou Debian) rend les PDF en plaques d'encre CMJN, blanc, argent et tons directs, prépare l'impression et la découpe, et pilote les machines de l'atelier. Clients natifs macOS, Linux et Windows, application mobile, et Cloud E-KO RIP pour l'accès à distance sans VPN.
+> E-KO RIP Center est un RIP d'impression libre et gratuit (licence AGPL-3.0), édité par GOLDEN PRINT (France). Un serveur Linux (Ubuntu ou Debian) pilote toutes les machines de l'atelier : il rend les PDF des machines grand format en plaques d'encre CMJN, blanc, argent et tons directs, prépare l'impression et la découpe, et impose, compose et envoie les PDF aux presses feuille à feuille (livrets, cahiers, onglets, publipostage, finitions). Clients natifs macOS, Linux et Windows, application mobile, et Cloud E-KO RIP pour l'accès à distance sans VPN.
 
 Points clés :
 
@@ -505,7 +505,7 @@ def construire():
     for a in articles:
         sortie[f"blog/{a['slug']}/index.html"] = page_article(a, articles)
     sortie["blog/index.html"] = liste_billets(
-        articles, articles, "Le blog de l'atelier", "Guides pratiques, couleur, découpe et comparatifs : ce que nous apprenons en faisant tourner un RIP grand format tous les jours.",
+        articles, articles, "Le blog de l'atelier", "Guides pratiques, couleur, découpe et comparatifs : ce que nous apprenons en faisant tourner un RIP d'atelier tous les jours.",
         "/blog/", "Blog")
     for nom, slug in CATEGORIES.items():
         lst = [a for a in articles if a["categorie"] == nom]

@@ -241,6 +241,36 @@ pub fn ouvrir(c: &Connexion, nom: &str) -> Result<Flux, String> {
     }
 }
 
+/// Un échange IPP court (sonde, état) : la requête est envoyée d'un bloc, le corps de la
+/// réponse rendu tel quel. Refus HTTP ou réponse vide : erreur.
+pub fn echange_ipp(hote: &str, port: u16, chemin: &str, requete: &[u8]) -> Result<Vec<u8>, String> {
+    let cible = uri_ipp(hote, port, chemin);
+    let e = |e: std::io::Error| format!("{cible} : {e}");
+    let mut tcp = post(hote, port, &chemin_absolu(chemin), "application/ipp", "")?;
+    morceau(&mut tcp, requete).map_err(e)?;
+    tcp.write_all(b"0\r\n\r\n").map_err(e)?;
+    let tcp = tcp.into_inner().map_err(|x| e(x.into_error()))?;
+    tcp.set_read_timeout(Some(Duration::from_secs(30))).map_err(e)?;
+    let (statut, corps) = lire_reponse(tcp).map_err(e)?;
+    if statut != 200 {
+        return Err(format!("{cible} : HTTP {statut}"));
+    }
+    Ok(corps)
+}
+
+/// Ouvre un envoi IPP d'un PDF avec ses consignes (recto verso, magasin, finitions) : le
+/// document s'écrit ensuite dans le flux, puis `finir`.
+pub fn ouvrir_pdf(c: &Connexion, nom: &str, consignes: &crate::presse::Consignes, plages: &[crate::composition::Plage]) -> Result<Flux, String> {
+    let Connexion::Ipp { hote, port, chemin } = c else {
+        return Err("les consignes de presse demandent une connexion IPP".into());
+    };
+    consignes.valide()?;
+    let uri = uri_ipp(hote, *port, chemin);
+    let mut tcp = post(hote, *port, &chemin_absolu(chemin), "application/ipp", "")?;
+    morceau(&mut tcp, &crate::presse::requete_print_job_avec(&uri, nom, consignes, plages)).map_err(|e| format!("{uri} : {e}"))?;
+    Ok(Flux { tcp, fin: Fin::Ipp, cible: uri })
+}
+
 /// Jeton qui ouvre `/api/renvoi/` aux autres RIP : seule son empreinte est gardée.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct ConfigRenvoi {

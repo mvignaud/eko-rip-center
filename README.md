@@ -1,6 +1,6 @@
 # E-KO RIP Center
 
-RIP d'impression grand format libre et gratuit ([AGPL-3.0](LICENSE)), site : [e-ko.rip](https://e-ko.rip).
+RIP d'impression libre et gratuit (grand format, presses feuille à feuille, découpe) ([AGPL-3.0](LICENSE)), site : [e-ko.rip](https://e-ko.rip).
 Un serveur Linux reçoit les PDF des
 postes par le client E-KO RIP Center (Mac, Linux, Windows) et pilote les machines qui lui
 sont branchées ; un navigateur ne voit qu'une page d'état.

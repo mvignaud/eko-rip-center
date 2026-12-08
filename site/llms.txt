@@ -1,6 +1,6 @@
 # E-KO RIP Center
 
-> E-KO RIP Center est un RIP d'impression grand format libre et gratuit (licence AGPL-3.0), édité par GOLDEN PRINT (France). Un serveur Linux (Ubuntu ou Debian) rend les PDF en plaques d'encre CMJN, blanc, argent et tons directs, prépare l'impression et la découpe, et pilote les machines de l'atelier. Clients natifs macOS, Linux et Windows, application mobile, et Cloud E-KO RIP pour l'accès à distance sans VPN.
+> E-KO RIP Center est un RIP d'impression libre et gratuit (licence AGPL-3.0), édité par GOLDEN PRINT (France). Un serveur Linux (Ubuntu ou Debian) pilote toutes les machines de l'atelier : il rend les PDF des machines grand format en plaques d'encre CMJN, blanc, argent et tons directs, prépare l'impression et la découpe, et impose, compose et envoie les PDF aux presses feuille à feuille (livrets, cahiers, onglets, publipostage, finitions). Clients natifs macOS, Linux et Windows, application mobile, et Cloud E-KO RIP pour l'accès à distance sans VPN.
 
 Points clés :
 

@@ -564,7 +564,7 @@ const textes = {
     connexion_dossier: "Sortie en dossier : plaques copiées, rien n'est imprimé", ajouter_machine: "Ajouter une machine", retirer_machine: "Retirer",
     machines_enregistrees: "Machines enregistrées.",
     note_machines: "Graphtec : régler la machine en HP-GL (Menu > Interface > Command), pas 0,025 mm. Roland VP : découpe par le réseau, à éprouver à l'atelier ; l'impression Roland viendra après capture. Epson SC-S80600 : connexion Réseau (TCP), hôte = adresse de l'imprimante, port 9100 = pilote direct (CMJN séparé en 9 encres et tramé ; blanc et argent en Dossier pour l'instant) ; renseigner le SNMP pour arrêter la sortie sur une alerte (capot ouvert…). Dossier = plaques copiées, rien n'est imprimé.",
-    modeles: { epson_sc_s80600: "Epson SC-S80600 (impression)", mutoh_kona: "Mutoh Kona (découpe)", graphtec_fc7000: "Graphtec FC7000 (découpe)", roland_versacamm: "Roland VersaCAMM VP (impression + découpe)" },
+    modeles: { epson_sc_s80600: "Epson SC-S80600 (impression)", mutoh_kona: "Mutoh Kona (découpe)", graphtec_fc7000: "Graphtec FC7000 (découpe)", roland_versacamm: "Roland VersaCAMM VP (impression + découpe)", canon_imagepress_c750: "Canon imagePRESS C750 (presse feuille à feuille)" },
     connexions: { serie: "Série / USB-série", reseau: "Réseau (TCP)", ipp: "IPP (CUPS, imprimante réseau)", rip_eko: "Renvoi vers un autre RIP E-KO", fichier: "Périphérique (USB…)", dossier: "Dossier" },
     chemin_ipp: "Chemin", uri_ipp: "Adresse IPP", note_ipp: "IPP : le flux de la machine part tel quel (Print-Job, format brut). Avec CUPS, une file « raw » : chemin /printers/<nom de la file>, port 631. Imprimante IPP : souvent /ipp/print.",
     machine_distante: "Machine de l'autre RIP", jeton_renvoi: "Jeton de renvoi", note_renvoi: "Le flux part à l'autre E-KO RIP Center, qui le passe à sa machine (son identifiant). Jeton : sur l'autre serveur, sudo eko-rip-serveur renvoi jeton.",
@@ -824,7 +824,7 @@ const textes = {
       trop_d_echecs: "Trop d'essais pour cet utilisateur : réessayer dans 5 minutes.", admin_requis: "Réservé à l'administrateur du RIP.", gabarit_invalide: "Gabarit de cellules invalide : nom unique (60 caractères), cases de 5 mm au moins, 1 à 100 colonnes, 1 à 500 rangées, 2000 cases au plus.", sauvegarde_invalide: "Ce fichier n'est pas une sauvegarde d'E-KO RIP Center.",
       rendu_echoue: "Le rendu a échoué.", decoupe_illisible: "Tracés de découpe illisibles dans ce PDF.",
       profil_inconnu: "Profil ICC introuvable sur le serveur.", profil_inadapte: "Profil ICC inadapté (CMJN attendu en entrée CMJN et en sortie, RVB en entrée RVB).",
-      profil_invalide: "Ce fichier n'est pas un profil ICC (.icc ou .icm).", planche_invalide: "Planche impossible.", mosaique_invalide: "Mosaïque impossible.", les_incoherents: "Lés incohérents : largeurs, recouvrements, ordre ou tuiles à imprimer.", soudure_invalide: "Soudure : il faut au moins 12,7 mm de recouvrement sur chaque tuile.", reglage_invalide: "Nom de réglage invalide (lettres, chiffres, espaces, - _ +).",
+      profil_invalide: "Ce fichier n'est pas un profil ICC (.icc ou .icm).", planche_invalide: "Planche impossible.", presse_invalide: "Travail de presse impossible : vérifie la feuille, la composition et les consignes.", presse_refus: "La presse n'annonce pas ce qui est demandé.", presse_indisponible: "La presse ne répond pas ou refuse la sonde.", presse_sans_ipp: "Cette machine n'a pas de connexion IPP.", mosaique_invalide: "Mosaïque impossible.", les_incoherents: "Lés incohérents : largeurs, recouvrements, ordre ou tuiles à imprimer.", soudure_invalide: "Soudure : il faut au moins 12,7 mm de recouvrement sur chaque tuile.", reglage_invalide: "Nom de réglage invalide (lettres, chiffres, espaces, - _ +).",
       rien_a_decouper: "Ce travail n'a aucun tracé de découpe.", rien_a_imprimer: "Cette page n'a rien à imprimer.", epreuve_seule: "Ce travail est en épreuve seule : il ne s'imprime pas.", epreuve_invalide: "Épreuve TIFF : taille maximale entre 1 et 3500 Mo.", epreuve_echouee: "L'épreuve TIFF n'a pas pu être faite.", envoi_impossible: "Envoi à l'imprimante impossible.", imprimante_en_alerte: "L'imprimante signale une alerte : impression arrêtée.",
       travail_occupe: "Ce travail est en cours de rendu, ou une sortie l'attend dans la file.",
       fiche_invalide: "Fiche invalide : 200 caractères par champ, 2000 pour les notes, quantité 100 000 au plus.", page_exclue: "Cette page est exclue de l'impression : recochez-la d'abord.",
@@ -905,7 +905,7 @@ const textes = {
     connexion_dossier: "Output to a folder: plates copied, nothing is printed", ajouter_machine: "Add a machine", retirer_machine: "Remove",
     machines_enregistrees: "Machines saved.",
     note_machines: "Graphtec: set the machine to HP-GL (Menu > Interface > Command), 0.025 mm step. Roland VP: cutting over the network, to be tried at the workshop; Roland printing will follow a capture. Epson SC-S80600: Network (TCP) connection, host = the printer's address, port 9100 = direct driver (CMYK split into 9 inks and screened; white and silver through Folder for now); fill in SNMP to stop the output on an alert (cover open…). Folder = plates copied, nothing is printed.",
-    modeles: { epson_sc_s80600: "Epson SC-S80600 (print)", mutoh_kona: "Mutoh Kona (cut)", graphtec_fc7000: "Graphtec FC7000 (cut)", roland_versacamm: "Roland VersaCAMM VP (print + cut)" },
+    modeles: { epson_sc_s80600: "Epson SC-S80600 (print)", mutoh_kona: "Mutoh Kona (cut)", graphtec_fc7000: "Graphtec FC7000 (cut)", roland_versacamm: "Roland VersaCAMM VP (print + cut)", canon_imagepress_c750: "Canon imagePRESS C750 (sheet-fed press)" },
     connexions: { serie: "Serial / USB-serial", reseau: "Network (TCP)", ipp: "IPP (CUPS, network printer)", rip_eko: "Forward to another E-KO RIP", fichier: "Device (USB…)", dossier: "Folder" },
     chemin_ipp: "Path", uri_ipp: "IPP address", note_ipp: "IPP: the machine's stream is sent as is (Print-Job, raw format). With CUPS, a raw queue: path /printers/<queue name>, port 631. IPP printer: often /ipp/print.",
     machine_distante: "Machine on the other RIP", jeton_renvoi: "Forwarding token", note_renvoi: "The stream goes to the other E-KO RIP Center, which passes it to its machine (its id). Token: on the other server, sudo eko-rip-serveur renvoi jeton.",
@@ -1165,7 +1165,7 @@ const textes = {
       trop_d_echecs: "Too many attempts for this user: try again in 5 minutes.", admin_requis: "Reserved for the RIP administrator.", gabarit_invalide: "Invalid cell template: unique name (60 characters), cells of at least 5 mm, 1 to 100 columns, 1 to 500 rows, 2,000 cells at most.", sauvegarde_invalide: "This file is not an E-KO RIP Center backup.",
       rendu_echoue: "Rendering failed.", decoupe_illisible: "Unreadable cut paths in this PDF.",
       profil_inconnu: "ICC profile not found on the server.", profil_inadapte: "Unsuitable ICC profile (CMYK expected for CMYK input and output, RGB for RGB input).",
-      profil_invalide: "This file is not an ICC profile (.icc or .icm).", planche_invalide: "Cannot build the sheet.", mosaique_invalide: "Cannot tile this file.", les_incoherents: "Inconsistent panels: widths, overlaps, order or tiles to print.", soudure_invalide: "Weld: every tile needs an overlap of at least 12.7 mm.", reglage_invalide: "Invalid preset name (letters, digits, spaces, - _ +).",
+      profil_invalide: "This file is not an ICC profile (.icc or .icm).", planche_invalide: "Cannot build the sheet.", presse_invalide: "Press job impossible: check the sheet, the layout and the job options.", presse_refus: "The press does not report support for what was asked.", presse_indisponible: "The press does not answer or refuses the probe.", presse_sans_ipp: "This machine has no IPP connection.", mosaique_invalide: "Cannot tile this file.", les_incoherents: "Inconsistent panels: widths, overlaps, order or tiles to print.", soudure_invalide: "Weld: every tile needs an overlap of at least 12.7 mm.", reglage_invalide: "Invalid preset name (letters, digits, spaces, - _ +).",
       rien_a_decouper: "This job has no cut path.", rien_a_imprimer: "This page has nothing to print.", epreuve_seule: "This job is proof only: it does not print.", epreuve_invalide: "TIFF proof: maximum size between 1 and 3500 MB.", epreuve_echouee: "The TIFF proof could not be made.", envoi_impossible: "Cannot send to the printer.", imprimante_en_alerte: "The printer reports an alert: printing stopped.",
       travail_occupe: "This job is being rendered, or an output is waiting for it in the queue.",
       fiche_invalide: "Invalid ticket: 200 characters per field, 2000 for notes, quantity 100,000 at most.", page_exclue: "This page is excluded from printing: tick it again first.",
@@ -4014,7 +4014,7 @@ let catalogue = [];
 async function chargerMachines() {
   const c = await api("/api/machines");
   if (!c) return;
-  catalogue = c.map((m) => ({ ...m, modele_imprime: ["epson_sc_s80600", "roland_versacamm"].includes(m.modele), modele_decoupe: m.modele !== "epson_sc_s80600" }));
+  catalogue = c.map((m) => ({ ...m, modele_imprime: ["epson_sc_s80600", "roland_versacamm", "canon_imagepress_c750"].includes(m.modele), modele_decoupe: !["epson_sc_s80600", "canon_imagepress_c750"].includes(m.modele) }));
   // Découpeuse affectée au travail : une machine du catalogue qui découpe.
   const choixCoupe = form.decoupeuse, garde = choixCoupe.value;
   const decoupeuses = catalogue.filter((m) => m.modele_decoupe);
@@ -4031,7 +4031,7 @@ function afficherLateral() {
 }
 
 /** Éditeur du catalogue (Système > Machines). */
-const MODELES = ["epson_sc_s80600", "mutoh_kona", "graphtec_fc7000", "roland_versacamm"];
+const MODELES = ["epson_sc_s80600", "mutoh_kona", "graphtec_fc7000", "roland_versacamm", "canon_imagepress_c750"];
 const CONNEXIONS = ["serie", "reseau", "ipp", "rip_eko", "fichier", "dossier"];
 const REPERAGES = ["aucun", "manuel", "cadre", "cadre_code", "cadre_multi"];
 function afficherEditeurMachines() {
