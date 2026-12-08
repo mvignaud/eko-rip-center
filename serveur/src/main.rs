@@ -8,6 +8,8 @@ mod blanc;
 mod couleur;
 mod controle;
 mod coupe;
+#[allow(dead_code)] // ponytail: câblé aux routes de composition à l'étape suivante
+mod composition;
 mod consommation;
 mod couverture;
 mod decoupe;
@@ -17,6 +19,8 @@ mod erp;
 mod etat;
 mod epson;
 mod epreuve;
+#[allow(dead_code)] // ponytail: câblé aux routes de travaux feuille à l'étape suivante
+mod feuille;
 mod escp2;
 mod etiquette;
 mod filtre;
@@ -33,6 +37,8 @@ mod mosaique;
 mod nid;
 mod pont;
 mod ports;
+#[allow(dead_code)] // ponytail: câblé aux routes de presse à l'étape suivante
+mod presse;
 mod plotter;
 mod render;
 mod reglages;

@@ -15,6 +15,17 @@ parité ; d'ici là, 0.Y.Z.
 
 ## [Non publié]
 
+### Ajouté
+- **Socle des presses feuille à feuille** (préparation du support d'une presse numérique à
+  magasin papier et module de finition ; rien n'est encore visible dans les écrans). Trois
+  modules du serveur, testés sans machine : `feuille` (imposition en grille centrée avec fond
+  perdu et traits de coupe, livret piqué avec retrait du dos, cahiers de dos carré, couper et
+  empiler, publipostage par plage ou échantillon), `composition` (chapitres côté droit, pages
+  blanches, intercalaires à onglet, papiers mixtes, numérotation) et `presse` (consignes IPP :
+  recto verso, magasin, support, finitions, papiers par plage de pages ; sonde de la machine
+  qui liste ce qu'elle accepte, sans rien imprimer).
+*Groundwork for sheet-fed presses: imposition, composition and IPP job tickets with a printer probe; not yet exposed in the UI.*
+
 ## [0.35.0] — 2026-11-12
 
 ### Corrigé
