@@ -19,15 +19,18 @@ pub enum Modele {
     GraphtecFc7000,
     /// Roland VersaCAMM VP-300 / VP-540 (impression et découpe par la machine).
     RolandVersacamm,
+    /// Canon imagePRESS C750 (presse feuille à feuille, magasin papier et module de
+    /// finition) : impression par IPP, PDF directement, sans découpe.
+    CanonImagepressC750,
 }
 
 impl Modele {
     pub fn imprime(self) -> bool {
-        matches!(self, Modele::EpsonScS80600 | Modele::RolandVersacamm)
+        matches!(self, Modele::EpsonScS80600 | Modele::RolandVersacamm | Modele::CanonImagepressC750)
     }
 
     pub fn decoupe(self) -> bool {
-        !matches!(self, Modele::EpsonScS80600)
+        !matches!(self, Modele::EpsonScS80600 | Modele::CanonImagepressC750)
     }
 }
 

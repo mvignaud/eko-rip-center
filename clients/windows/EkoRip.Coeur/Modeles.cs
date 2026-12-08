@@ -373,7 +373,7 @@ public sealed class Machine
 
     /// <summary>Les opérations se déduisent du modèle (comme <c>Modele::imprime</c> / <c>decoupe</c> du serveur).</summary>
     [JsonIgnore]
-    public bool Imprime => Modele is "epson_sc_s80600" or "roland_versacamm";
+    public bool Imprime => Modele is "epson_sc_s80600" or "roland_versacamm" or "canon_imagepress_c750";
 
     [JsonIgnore]
     public bool Decoupe => Modele is "mutoh_kona" or "graphtec_fc7000" or "roland_versacamm";

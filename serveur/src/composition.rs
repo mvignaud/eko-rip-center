@@ -94,7 +94,6 @@ pub struct Plage {
 pub struct Composition {
     pub pdf: Vec<u8>,
     pub plages: Vec<Plage>,
-    pub pages: usize,
 }
 
 /// Une page de sortie à construire.
@@ -227,7 +226,7 @@ pub fn composer(source: &[u8], plan: &Plan) -> Result<Composition, String> {
     cible.prune_objects();
     let mut pdf = vec![];
     cible.save_to(&mut pdf).map_err(|e| e.to_string())?;
-    Ok(Composition { pdf, plages, pages: n_total })
+    Ok(Composition { pdf, plages })
 }
 
 #[cfg(test)]
@@ -259,6 +258,10 @@ mod tests {
         Plan { sections, recto_verso, premier_numero: 1, numeroter: false, bord_mm: 10.0 }
     }
 
+    fn nb_pages(c: &Composition) -> usize {
+        Document::load_mem(&c.pdf).unwrap().get_pages().len()
+    }
+
     fn texte_page(c: &Composition, n: u32) -> String {
         let doc = Document::load_mem(&c.pdf).unwrap();
         String::from_utf8_lossy(&doc.get_page_content(doc.get_pages()[&n])).to_string()
@@ -270,11 +273,11 @@ mod tests {
         let mut s2 = section(3, 5);
         s2.commence_a_droite = true;
         let c = composer(&pdf(6), &plan(vec![section(0, 2), s2], true)).unwrap();
-        assert_eq!(c.pages, 3 + 1 + 3);
+        assert_eq!(nb_pages(&c), 3 + 1 + 3);
         // Sans recto verso : pas de blanche.
         let mut s2 = section(3, 5);
         s2.commence_a_droite = true;
-        assert_eq!(composer(&pdf(6), &plan(vec![section(0, 2), s2], false)).unwrap().pages, 6);
+        assert_eq!(nb_pages(&composer(&pdf(6), &plan(vec![section(0, 2), s2], false)).unwrap()), 6);
     }
 
     #[test]
@@ -282,7 +285,7 @@ mod tests {
         let mut s2 = section(2, 3);
         s2.commence_a_droite = true;
         // 2 pages, puis la section 2 en position 3 (impaire) : rien à ajouter.
-        assert_eq!(composer(&pdf(4), &plan(vec![section(0, 1), s2], true)).unwrap().pages, 4);
+        assert_eq!(nb_pages(&composer(&pdf(4), &plan(vec![section(0, 1), s2], true)).unwrap()), 4);
     }
 
     #[test]
@@ -292,7 +295,7 @@ mod tests {
         s.magasin = Some("tray-2".into());
         let c = composer(&pdf(2), &plan(vec![s], true)).unwrap();
         // Onglet + verso blanc + 2 pages ; la section couvre les 4 pages de sortie.
-        assert_eq!(c.pages, 4);
+        assert_eq!(nb_pages(&c), 4);
         assert_eq!(c.plages, vec![Plage { de: 1, a: 4, magasin: Some("tray-2".into()), format: None }]);
         // L'onglet est plus large que le bloc.
         let doc = Document::load_mem(&c.pdf).unwrap();
@@ -319,7 +322,7 @@ mod tests {
         let mut p = plan(vec![s], false);
         p.numeroter = true;
         let c = composer(&pdf(2), &p).unwrap();
-        assert_eq!(c.pages, 3);
+        assert_eq!(nb_pages(&c), 3);
         assert!(!texte_page(&c, 3).contains("BT"));
     }
 

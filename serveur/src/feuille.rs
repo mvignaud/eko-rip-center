@@ -12,6 +12,9 @@ use crate::imbrication::{PT_PAR_MM, Taille, matrice_pose, page_en_formulaire};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
 use serde::Deserialize;
 
+/// Écart toléré (points) sur les tailles : une MediaBox en flottant 32 bits arrondit de ~0,001 pt.
+const TOLERANCE: f64 = 0.01;
+
 /// Réglages communs à tous les modes.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 pub struct Reglages {
@@ -47,6 +50,7 @@ pub struct TailleFeuille {
 }
 
 impl Reglages {
+    #[cfg(test)]
     pub fn en_mm(largeur_mm: f64, hauteur_mm: f64) -> Reglages {
         Reglages { feuille: TailleFeuille { largeur: largeur_mm * PT_PAR_MM, hauteur: hauteur_mm * PT_PAR_MM }, marge: marge_defaut(), fond_perdu: 0.0, gouttiere: 0.0, reperes: true }
     }
@@ -84,7 +88,7 @@ pub fn capacite(coupe: Taille, r: &Reglages) -> Result<(usize, usize, bool), Str
     r.verifier()?;
     let (zone_l, zone_h) = (r.feuille.largeur - 2.0 * r.marge, r.feuille.hauteur - 2.0 * r.marge);
     let compte = |l: f64, h: f64| {
-        let n = |zone: f64, c: f64| if c <= 0.0 || zone + 1e-6 < c { 0 } else { ((zone + r.gouttiere + 1e-6) / (c + r.gouttiere)).floor() as usize };
+        let n = |zone: f64, c: f64| if c <= 0.0 || zone + TOLERANCE < c { 0 } else { ((zone + r.gouttiere + TOLERANCE) / (c + r.gouttiere)).floor() as usize };
         (n(zone_l, l), n(zone_h, h))
     };
     let droit = compte(coupe.largeur, coupe.hauteur);
@@ -181,7 +185,7 @@ pub fn livret(coupe: Taille, r: &Reglages, nb_pages: usize, epaisseur: f64) -> R
         return Err("épaisseur de papier invalide".into());
     }
     let (zone_l, zone_h) = (r.feuille.largeur - 2.0 * r.marge, r.feuille.hauteur - 2.0 * r.marge);
-    if 2.0 * coupe.largeur > zone_l + 1e-6 || coupe.hauteur > zone_h + 1e-6 {
+    if 2.0 * coupe.largeur > zone_l + TOLERANCE || coupe.hauteur > zone_h + TOLERANCE {
         return Err(format!("deux pages de {:.0} × {:.0} mm ne tiennent pas sur la feuille", coupe.largeur / PT_PAR_MM, coupe.hauteur / PT_PAR_MM));
     }
     let milieu = r.feuille.largeur / 2.0;

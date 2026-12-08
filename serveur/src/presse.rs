@@ -245,6 +245,7 @@ impl Consignes {
 }
 
 /// Requête IPP Print-Job d'un PDF avec ses consignes.
+#[cfg(test)]
 pub fn requete_print_job(uri: &str, nom: &str, c: &Consignes) -> Vec<u8> {
     requete_print_job_avec(uri, nom, c, &[])
 }
@@ -643,7 +644,7 @@ mod tests {
         let c = crate::machines::Connexion::Ipp { hote: "127.0.0.1".into(), port, chemin: "/ipp/print".into() };
         let consignes = Consignes { magasin: Some("deck-1".into()), ..Default::default() };
         assert!(caps.verifier(&consignes).is_empty());
-        let mut f = crate::ports::ouvrir_pdf(&c, "Catalogue", &consignes).unwrap();
+        let mut f = crate::ports::ouvrir_pdf(&c, "Catalogue", &consignes, &[]).unwrap();
         f.write_all(b"%PDF-1.7 essai").unwrap();
         f.finir().unwrap();
         let vus = fil.join().unwrap();
@@ -652,7 +653,7 @@ mod tests {
         assert!(vus[1].ends_with(b"%PDF-1.7 essai"));
         // Pas d'IPP : refus net, sans réseau.
         let brut = crate::machines::Connexion::Reseau { hote: "127.0.0.1".into(), port: 9100 };
-        assert!(crate::ports::ouvrir_pdf(&brut, "x", &consignes).is_err());
+        assert!(crate::ports::ouvrir_pdf(&brut, "x", &consignes, &[]).is_err());
     }
 
     #[test]

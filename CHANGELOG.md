@@ -24,7 +24,12 @@ parité ; d'ici là, 0.Y.Z.
   blanches, intercalaires à onglet, papiers mixtes, numérotation) et `presse` (consignes IPP :
   recto verso, magasin, support, finitions, papiers par plage de pages ; sonde de la machine
   qui liste ce qu'elle accepte, sans rien imprimer).
-*Groundwork for sheet-fed presses: imposition, composition and IPP job tickets with a printer probe; not yet exposed in the UI.*
+- **Canon imagePRESS C750 au catalogue** (connexion IPP) et routes de presse : sonde de la machine
+  (`GET /api/machines/{id}/sonde`), contrôle des consignes (`POST …/presse/verifier`), aperçu du PDF
+  composé et imposé (`POST /api/presses/apercu`) et envoi (`POST …/presse/envoyer`), refusé avant
+  l'envoi si la presse n'annonce pas le magasin, le format ou la finition demandés. Page machine,
+  article d'aide et feuille de route mis à jour ; envoi pas encore essayé sur la presse réelle.
+*Canon imagePRESS C750 added (IPP), with probe, option check, composed/imposed preview and send routes; real-press test pending. Groundwork modules: imposition, composition, IPP job tickets.*
 
 ## [0.35.0] — 2026-11-12
 

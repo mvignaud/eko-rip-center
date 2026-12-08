@@ -18,6 +18,7 @@ machines	en/machines.md	All machines	The supported printers, cutting plotters an
 === Printers
 epson-sc-s80600:machines/epson-sc-s80600	en/machines/epson-sc-s80600.md	Epson SureColor SC-S80600	Connect and set up the Epson SC-S80600: direct driver, media, loaded media, common trouble.
 roland-versacamm:machines/roland-versacamm	en/machines/roland-versacamm.md	Roland VersaCAMM VP-300 / VP-540	Connect the Roland VersaCAMM and send it the cut over the network.
+canon-imagepress-c750:machines/canon-imagepress-c750	en/machines/canon-imagepress-c750.md	Canon imagePRESS C750	Connect the Canon imagePRESS C750 digital press: probe, imposition, composition, finishing.
 === Cutting plotters
 mutoh-kona:machines/mutoh-kona	en/machines/mutoh-kona.md	Mutoh Kona 1650	Connect the Kona over USB, set up cutting and registration with frame and barcode.
 graphtec-fc7000:machines/graphtec-fc7000	en/machines/graphtec-fc7000.md	Graphtec FC7000	Connect the Graphtec FC7000 and send it the cut in HP-GL.

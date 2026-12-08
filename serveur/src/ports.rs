@@ -258,17 +258,16 @@ pub fn echange_ipp(hote: &str, port: u16, chemin: &str, requete: &[u8]) -> Resul
     Ok(corps)
 }
 
-#[allow(dead_code)] // ponytail: câblé aux routes de presse à l'étape suivante
 /// Ouvre un envoi IPP d'un PDF avec ses consignes (recto verso, magasin, finitions) : le
 /// document s'écrit ensuite dans le flux, puis `finir`.
-pub fn ouvrir_pdf(c: &Connexion, nom: &str, consignes: &crate::presse::Consignes) -> Result<Flux, String> {
+pub fn ouvrir_pdf(c: &Connexion, nom: &str, consignes: &crate::presse::Consignes, plages: &[crate::composition::Plage]) -> Result<Flux, String> {
     let Connexion::Ipp { hote, port, chemin } = c else {
         return Err("les consignes de presse demandent une connexion IPP".into());
     };
     consignes.valide()?;
     let uri = uri_ipp(hote, *port, chemin);
     let mut tcp = post(hote, *port, &chemin_absolu(chemin), "application/ipp", "")?;
-    morceau(&mut tcp, &crate::presse::requete_print_job(&uri, nom, consignes)).map_err(|e| format!("{uri} : {e}"))?;
+    morceau(&mut tcp, &crate::presse::requete_print_job_avec(&uri, nom, consignes, plages)).map_err(|e| format!("{uri} : {e}"))?;
     Ok(Flux { tcp, fin: Fin::Ipp, cible: uri })
 }
 

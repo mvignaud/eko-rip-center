@@ -8,7 +8,6 @@ mod blanc;
 mod couleur;
 mod controle;
 mod coupe;
-#[allow(dead_code)] // ponytail: câblé aux routes de composition à l'étape suivante
 mod composition;
 mod consommation;
 mod couverture;
@@ -19,7 +18,6 @@ mod erp;
 mod etat;
 mod epson;
 mod epreuve;
-#[allow(dead_code)] // ponytail: câblé aux routes de travaux feuille à l'étape suivante
 mod feuille;
 mod escp2;
 mod etiquette;
@@ -37,8 +35,8 @@ mod mosaique;
 mod nid;
 mod pont;
 mod ports;
-#[allow(dead_code)] // ponytail: câblé aux routes de presse à l'étape suivante
 mod presse;
+mod presse_api;
 mod plotter;
 mod render;
 mod reglages;
@@ -531,6 +529,10 @@ fn routes(etat: Partage) -> Router {
         .route("/api/systeme", get(systeme))
         .route("/api/machines", get(lister_machines).post(enregistrer_machines))
         .route("/api/machines/{id}/media", get(media_machine))
+        .route("/api/machines/{id}/sonde", get(presse_api::sonde))
+        .route("/api/machines/{id}/presse/verifier", axum::routing::post(presse_api::verifier))
+        .route("/api/machines/{id}/presse/envoyer", axum::routing::post(presse_api::envoyer))
+        .route("/api/presses/apercu", axum::routing::post(presse_api::apercu))
         .route("/api/renvoi/{id}", axum::routing::post(recevoir_renvoi))
         .route("/api/machines/{id}/consommation", get(consommation_machine))
         .route("/api/machines/{id}/recalibration", get(recalibration_machine))
@@ -5629,6 +5631,7 @@ async fn executer(etat: Partage, s: file::Sortie) {
         Some(m) => match (s.operation(), m.connexion.clone()) {
             (machines::Operation::Impression, machines::Connexion::Dossier) => sortir_les_plaques(&etat, &s, m.modele).await.map(|()| None).map_err(echec),
             (machines::Operation::Impression, c) if m.modele == machines::Modele::EpsonScS80600 && c.flux_direct() => imprimer_sur_l_epson(&etat, &s, &m, c).await.map(Some),
+            (machines::Operation::Impression, _) if m.modele == machines::Modele::CanonImagepressC750 => Err(echec(format!("{} : envoi par les routes presse (/api/machines/{}/presse/envoyer)", m.nom, m.id))),
             (machines::Operation::Impression, _) => Err(echec(format!("pilote d'impression à venir pour {}", m.nom))),
             (machines::Operation::Decoupe, _) => envoyer_la_decoupe(&etat, &s, m).await.map(|()| None).map_err(echec),
         },
@@ -6079,7 +6082,7 @@ mod tests {
     fn chaque_code_erreur_est_traduit_dans_les_deux_langues() {
         // Les codes viennent de ces fichiers ; une chaîne qui suit `Err(` ou `erreur(` en est un.
         let sans_tests = |s: &'static str| s.split("#[cfg(test)]").next().unwrap();
-        let source = [include_str!("main.rs"), include_str!("reglages.rs"), include_str!("couleur.rs"), include_str!("file.rs"), include_str!("couverture.rs"), include_str!("consommation.rs"), include_str!("blanc.rs"), include_str!("edition.rs"), include_str!("media.rs"), include_str!("machines.rs"), include_str!("supports.rs"), include_str!("mosaique.rs"), include_str!("filtre.rs"), include_str!("decoupe.rs"), include_str!("coupe.rs"), include_str!("detourage.rs"), include_str!("reperage.rs"), include_str!("pont.rs"), include_str!("tons.rs"), include_str!("images.rs")].map(sans_tests).concat();
+        let source = [include_str!("main.rs"), include_str!("reglages.rs"), include_str!("couleur.rs"), include_str!("file.rs"), include_str!("couverture.rs"), include_str!("consommation.rs"), include_str!("blanc.rs"), include_str!("edition.rs"), include_str!("media.rs"), include_str!("machines.rs"), include_str!("supports.rs"), include_str!("mosaique.rs"), include_str!("filtre.rs"), include_str!("decoupe.rs"), include_str!("coupe.rs"), include_str!("detourage.rs"), include_str!("reperage.rs"), include_str!("pont.rs"), include_str!("tons.rs"), include_str!("images.rs"), include_str!("presse_api.rs")].map(sans_tests).concat();
         let page = include_str!("../static/index.html");
         let (fr, en) = page.split_once("\n  en: {").expect("bloc anglais");
         // Un code est une chaîne en minuscules et `_` placée après `(` ou `StatusCode::X, `

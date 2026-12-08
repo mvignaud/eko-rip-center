@@ -240,7 +240,7 @@ pub struct Machine {
 
 impl Machine {
     pub fn imprime(&self) -> bool {
-        matches!(self.modele.as_str(), "epson_sc_s80600" | "roland_versacamm")
+        matches!(self.modele.as_str(), "epson_sc_s80600" | "roland_versacamm" | "canon_imagepress_c750")
     }
 
     pub fn decoupe(&self) -> bool {
@@ -253,6 +253,7 @@ impl Machine {
             "mutoh_kona" => "Mutoh Kona",
             "graphtec_fc7000" => "Graphtec FC7000",
             "roland_versacamm" => "Roland VersaCAMM VP",
+            "canon_imagepress_c750" => "Canon imagePRESS C750",
             autre => autre,
         }
     }

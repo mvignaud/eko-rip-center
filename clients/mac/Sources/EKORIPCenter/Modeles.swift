@@ -254,7 +254,7 @@ struct Machine: Identifiable, Decodable, Sendable {
     let varianteDe: String?
 
     /// Les opérations se déduisent du modèle (comme `Modele::imprime` / `decoupe` du serveur).
-    var imprime: Bool { modele == "epson_sc_s80600" || modele == "roland_versacamm" }
+    var imprime: Bool { modele == "epson_sc_s80600" || modele == "roland_versacamm" || modele == "canon_imagepress_c750" }
     var decoupe: Bool { modele == "mutoh_kona" || modele == "graphtec_fc7000" || modele == "roland_versacamm" }
 
     var operations: [String] {

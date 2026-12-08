@@ -15,6 +15,8 @@ RewriteRule ^telecharger/infos\.json$ /telecharger/telecharger.php?infos=1 [L]
 
 # --- Documentation → centre d'aide (outils/redirections-documentation, ne pas modifier à la main) ---
 # Toute la documentation est passée au centre d'aide : chaque page renvoie vers l'article qui la couvre.
+RewriteRule ^documentation/en/machines/canon\-imagepress\-c750/?$ https://help.suite-eko.com/hc/aide/articles/rip-connect-canon-imagepress-c750 [R=301,L]
+RewriteRule ^documentation/machines/canon\-imagepress\-c750/?$ https://help.suite-eko.com/hc/aide/articles/rip-brancher-canon-imagepress-c750 [R=301,L]
 RewriteRule ^documentation/en/machines/roland\-versacamm/?$ https://help.suite-eko.com/hc/aide/articles/rip-connect-roland-versacamm [R=301,L]
 RewriteRule ^documentation/en/machines/epson\-sc\-s80600/?$ https://help.suite-eko.com/hc/aide/articles/rip-connect-epson-sc-s80600 [R=301,L]
 RewriteRule ^documentation/en/machines/graphtec\-fc7000/?$ https://help.suite-eko.com/hc/aide/articles/rip-connect-graphtec-fc7000 [R=301,L]
