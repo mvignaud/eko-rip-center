@@ -29,6 +29,7 @@ parité ; d'ici là, 0.Y.Z.
   composé et imposé (`POST /api/presses/apercu`) et envoi (`POST …/presse/envoyer`), refusé avant
   l'envoi si la presse n'annonce pas le magasin, le format ou la finition demandés. Page machine,
   article d'aide et feuille de route mis à jour ; envoi pas encore essayé sur la presse réelle.
+- **Modèles de travail de presse** (`GET /api/presses/modeles`, `PUT` et `DELETE …/{nom}`, réservés à l'administrateur) : feuille, composition, imposition et consignes réglées une fois, reprises par `"modele": "nom"` à l'aperçu et à l'envoi ; la demande remplace un réglage du modèle.
 *Canon imagePRESS C750 added (IPP), with probe, option check, composed/imposed preview and send routes; real-press test pending. Groundwork modules: imposition, composition, IPP job tickets.*
 
 ## [0.35.0] — 2026-11-12
