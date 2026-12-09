@@ -33,6 +33,7 @@ extra paper supply) and the finishing module are read by the probe: nothing to t
 3. Prepare the job (`POST /api/presses/apercu`): the composed and imposed PDF opens for
    review, with the page ranges that change paper.
 4. Keep a typical job's settings under a name (`PUT /api/presses/modeles/<name>`: sheet, composition, imposition, options) and reuse them with `"modele": "<name>"`; the request can override any setting.
+4b. Check the PDF before preparing it (`POST /api/presses/controle`: `travail`, optional `feuille`, `livret`): encrypted or empty PDF, pages without size or of different formats, missing bleed. The RIP answers `constats` and `bloquant`.
 5. Check the options (`POST /api/machines/<id>/presse/verifier`), then send
    (`POST /api/machines/<id>/presse/envoyer`).
 

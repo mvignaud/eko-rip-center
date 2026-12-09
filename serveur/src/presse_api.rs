@@ -271,6 +271,43 @@ fn connexion_ipp(id: &str, etat: &Partage) -> Result<(machines::Machine, String,
     }
 }
 
+/// `POST /api/presses/controle` : contrôle préalable du PDF d'un travail (`travail`, `feuille`
+/// facultative, `livret` : imposition en livret).
+pub async fn controle(State(etat): State<Partage>, Json(v): Json<serde_json::Value>) -> Response {
+    #[derive(Deserialize)]
+    struct Demande {
+        travail: Uuid,
+        #[serde(default)]
+        feuille: Option<FeuilleDemande>,
+        #[serde(default)]
+        livret: bool,
+    }
+    let d: Demande = match serde_json::from_value(v) {
+        Ok(d) => d,
+        Err(e) => return refus(StatusCode::BAD_REQUEST, "presse_invalide", Some(e.to_string())),
+    };
+    let reglages = match d.feuille.map(|f| f.reglages()).transpose() {
+        Ok(r) => r,
+        Err(e) => return refus(StatusCode::BAD_REQUEST, "presse_invalide", Some(e)),
+    };
+    let Some(t) = lire_travail(&etat.config.donnees, d.travail) else { return introuvable() };
+    if t.pages.is_empty() {
+        return refus(StatusCode::CONFLICT, "presse_invalide", Some("travail sans page".into()));
+    }
+    let pdf = match tokio::fs::read(dossier(&etat.config.donnees, d.travail).join(super::Format::Pdf.fichier())).await {
+        Ok(o) => o,
+        Err(e) => return refus(StatusCode::INTERNAL_SERVER_ERROR, "erreur_interne", Some(e.to_string())),
+    };
+    match tokio::task::spawn_blocking(move || crate::preflight::controler(&pdf, reglages.as_ref(), d.livret)).await {
+        Ok(Ok(c)) => {
+            let bloquant = c.iter().any(|x| x.niveau == crate::preflight::Niveau::Erreur);
+            Json(serde_json::json!({ "constats": c, "bloquant": bloquant })).into_response()
+        }
+        Ok(Err(e)) => refus(StatusCode::BAD_REQUEST, "presse_invalide", Some(e)),
+        Err(e) => refus(StatusCode::INTERNAL_SERVER_ERROR, "erreur_interne", Some(e.to_string())),
+    }
+}
+
 /// `GET /api/machines/{id}/sonde` : ce que la presse annonce, sans rien imprimer.
 pub async fn sonde(State(etat): State<Partage>, Chemin(id): Chemin<String>) -> Response {
     let (_, hote, port, chemin) = match connexion_ipp(&id, &etat) {
