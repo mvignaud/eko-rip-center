@@ -35,6 +35,7 @@ sont lus par la sonde : rien à saisir à la main.
 3. Préparer le travail (`POST /api/presses/apercu`) : le PDF composé et imposé s'ouvre pour
    relecture, avec les plages de pages qui changent de papier.
 4. Garder les réglages d'un travail type sous un nom (`PUT /api/presses/modeles/<nom>` : feuille, composition, imposition, consignes) puis les reprendre avec `"modele": "<nom>"` ; la demande peut en remplacer un réglage.
+4b. Contrôler le PDF avant de le préparer (`POST /api/presses/controle` : `travail`, `feuille`, `livret` facultatifs) : PDF chiffré ou vide, pages sans taille ou de formats différents, fond perdu absent. Le RIP répond `constats` et `bloquant`.
 5. Contrôler les consignes (`POST /api/machines/<id>/presse/verifier`), puis envoyer
    (`POST /api/machines/<id>/presse/envoyer`).
 
