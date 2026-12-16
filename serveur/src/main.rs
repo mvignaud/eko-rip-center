@@ -535,6 +535,7 @@ fn routes(etat: Partage) -> Router {
         .route("/api/machines/{id}/presse/envoyer", axum::routing::post(presse_api::envoyer))
         .route("/api/presses/apercu", axum::routing::post(presse_api::apercu))
         .route("/api/presses/controle", axum::routing::post(presse_api::controle))
+        .route("/api/presses/journal", get(presse_api::journal))
         .route("/api/presses/modeles", get(presse_api::modeles))
         .route("/api/presses/modeles/{nom}", axum::routing::put(presse_api::enregistrer_modele).delete(presse_api::retirer_modele))
         .route("/api/renvoi/{id}", axum::routing::post(recevoir_renvoi))
