@@ -34,7 +34,8 @@ sont lus par la sonde : rien à saisir à la main.
    magasins, ses supports, ses finitions et ses consommables.
 3. Préparer le travail (`POST /api/presses/apercu`) : le PDF composé et imposé s'ouvre pour
    relecture, avec les plages de pages qui changent de papier.
-4. Contrôler les consignes (`POST /api/machines/<id>/presse/verifier`), puis envoyer
+4. Garder les réglages d'un travail type sous un nom (`PUT /api/presses/modeles/<nom>` : feuille, composition, imposition, consignes) puis les reprendre avec `"modele": "<nom>"` ; la demande peut en remplacer un réglage.
+5. Contrôler les consignes (`POST /api/machines/<id>/presse/verifier`), puis envoyer
    (`POST /api/machines/<id>/presse/envoyer`).
 
 ## Vérifier

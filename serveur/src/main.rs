@@ -533,6 +533,8 @@ fn routes(etat: Partage) -> Router {
         .route("/api/machines/{id}/presse/verifier", axum::routing::post(presse_api::verifier))
         .route("/api/machines/{id}/presse/envoyer", axum::routing::post(presse_api::envoyer))
         .route("/api/presses/apercu", axum::routing::post(presse_api::apercu))
+        .route("/api/presses/modeles", get(presse_api::modeles))
+        .route("/api/presses/modeles/{nom}", axum::routing::put(presse_api::enregistrer_modele).delete(presse_api::retirer_modele))
         .route("/api/renvoi/{id}", axum::routing::post(recevoir_renvoi))
         .route("/api/machines/{id}/consommation", get(consommation_machine))
         .route("/api/machines/{id}/recalibration", get(recalibration_machine))

@@ -127,6 +127,108 @@ pub fn preparer(source: &[u8], d: &DemandePresse) -> Result<(Vec<u8>, Vec<Plage>
     Ok((sortie, vec![]))
 }
 
+// ── Modèles de travail (imprimantes virtuelles) ──────────────────────────────────────
+
+/// Modèles nommés : feuille, composition, imposition et consignes réglés une fois
+/// (« Livret A4 agrafé », « Couverture papier épais »), repris par `"modele": "nom"`.
+pub type Modeles = std::collections::BTreeMap<String, serde_json::Value>;
+
+const CLES_MODELE: [&str; 4] = ["feuille", "composition", "imposition", "consignes"];
+
+fn fichier(donnees: &std::path::Path) -> std::path::PathBuf {
+    donnees.join("presses.json")
+}
+
+pub fn lire_modeles(donnees: &std::path::Path) -> Modeles {
+    crate::etat::lire(&fichier(donnees)).ok().flatten().unwrap_or_default()
+}
+
+fn nom_valide(n: &str) -> bool {
+    (1..=40).contains(&n.chars().count()) && n.chars().all(|c| c.is_alphanumeric() || " _-+".contains(c)) && n.trim() == n
+}
+
+/// Un modèle ne garde que des réglages connus, chacun lisible comme à l'envoi.
+pub fn verifier_modele(nom: &str, v: &serde_json::Value) -> Result<(), String> {
+    if !nom_valide(nom) {
+        return Err("nom du modèle : 1 à 40 lettres, chiffres, espaces, - _ +".into());
+    }
+    let obj = v.as_object().ok_or("un modèle est un objet JSON")?;
+    if let Some(k) = obj.keys().find(|k| !CLES_MODELE.contains(&k.as_str())) {
+        return Err(format!("réglage « {k} » inconnu (feuille, composition, imposition, consignes)"));
+    }
+    let lire = |k: &str| obj.get(k).cloned();
+    if let Some(x) = lire("feuille") {
+        serde_json::from_value::<FeuilleDemande>(x).map_err(|e| format!("feuille : {e}"))?.reglages()?;
+    }
+    if let Some(x) = lire("composition") {
+        serde_json::from_value::<Plan>(x).map_err(|e| format!("composition : {e}"))?;
+    }
+    if let Some(x) = lire("imposition") {
+        serde_json::from_value::<Imposition>(x).map_err(|e| format!("imposition : {e}"))?;
+    }
+    if let Some(x) = lire("consignes") {
+        serde_json::from_value::<presse::Consignes>(x).map_err(|e| format!("consignes : {e}"))?.valide()?;
+    }
+    Ok(())
+}
+
+/// Le modèle sert de base ; les réglages de la demande les remplacent un par un.
+pub fn fusionner(modele: &serde_json::Value, demande: &serde_json::Value) -> serde_json::Value {
+    let mut sortie = modele.as_object().cloned().unwrap_or_default();
+    for (k, v) in demande.as_object().into_iter().flatten().filter(|(k, _)| *k != "modele") {
+        sortie.insert(k.clone(), v.clone());
+    }
+    serde_json::Value::Object(sortie)
+}
+
+/// Demande lue du JSON reçu, complétée par son modèle s'il en nomme un.
+pub fn demande(donnees: &std::path::Path, v: serde_json::Value) -> Result<DemandePresse, String> {
+    let v = match v.get("modele").and_then(|m| m.as_str()) {
+        Some(nom) => {
+            let modeles = lire_modeles(donnees);
+            let base = modeles.get(nom).ok_or(format!("modèle « {nom} » introuvable"))?;
+            fusionner(base, &v)
+        }
+        None => v,
+    };
+    serde_json::from_value(v).map_err(|e| e.to_string())
+}
+
+/// `GET /api/presses/modeles`
+pub async fn modeles(State(etat): State<Partage>) -> Json<Modeles> {
+    Json(lire_modeles(&etat.config.donnees))
+}
+
+/// `PUT /api/presses/modeles/{nom}` : crée ou remplace un modèle.
+pub async fn enregistrer_modele(State(etat): State<Partage>, Chemin(nom): Chemin<String>, Json(v): Json<serde_json::Value>) -> Response {
+    if let Err(e) = verifier_modele(&nom, &v) {
+        return refus(StatusCode::BAD_REQUEST, "presse_invalide", Some(e));
+    }
+    let _verrou = etat.reglages.lock().await;
+    let mut tous = lire_modeles(&etat.config.donnees);
+    if !tous.contains_key(&nom) && tous.len() >= 50 {
+        return refus(StatusCode::BAD_REQUEST, "presse_invalide", Some("50 modèles au plus".into()));
+    }
+    tous.insert(nom, v);
+    match crate::etat::ecrire(&fichier(&etat.config.donnees), &tous, false) {
+        Ok(()) => Json(tous).into_response(),
+        Err(e) => refus(StatusCode::INTERNAL_SERVER_ERROR, "erreur_interne", Some(e.to_string())),
+    }
+}
+
+/// `DELETE /api/presses/modeles/{nom}`
+pub async fn retirer_modele(State(etat): State<Partage>, Chemin(nom): Chemin<String>) -> Response {
+    let _verrou = etat.reglages.lock().await;
+    let mut tous = lire_modeles(&etat.config.donnees);
+    if tous.remove(&nom).is_none() {
+        return introuvable();
+    }
+    match crate::etat::ecrire(&fichier(&etat.config.donnees), &tous, false) {
+        Ok(()) => Json(tous).into_response(),
+        Err(e) => refus(StatusCode::INTERNAL_SERVER_ERROR, "erreur_interne", Some(e.to_string())),
+    }
+}
+
 async fn source(etat: &Partage, d: &DemandePresse) -> Result<Vec<u8>, Response> {
     let donnees = &etat.config.donnees;
     let Some(t) = lire_travail(donnees, d.travail) else { return Err(introuvable()) };
@@ -146,7 +248,11 @@ async fn composer_en_tache(etat: &Partage, d: DemandePresse) -> Result<(Vec<u8>,
 }
 
 /// `POST /api/presses/apercu` : le PDF composé et imposé, à relire avant d'imprimer.
-pub async fn apercu(State(etat): State<Partage>, Json(d): Json<DemandePresse>) -> Response {
+pub async fn apercu(State(etat): State<Partage>, Json(v): Json<serde_json::Value>) -> Response {
+    let d = match demande(&etat.config.donnees, v) {
+        Ok(d) => d,
+        Err(e) => return refus(StatusCode::BAD_REQUEST, "presse_invalide", Some(e)),
+    };
     match composer_en_tache(&etat, d).await {
         Ok((pdf, plages, _)) => {
             let plages = serde_json::to_string(&plages).unwrap_or_default();
@@ -196,7 +302,11 @@ pub async fn verifier(State(etat): State<Partage>, Chemin(id): Chemin<String>, J
 
 /// `POST /api/machines/{id}/presse/envoyer` : sonde, contrôle des consignes, puis envoi du
 /// PDF composé. Une consigne que la machine n'annonce pas est refusée avant l'envoi.
-pub async fn envoyer(State(etat): State<Partage>, Chemin(id): Chemin<String>, Json(d): Json<DemandePresse>) -> Response {
+pub async fn envoyer(State(etat): State<Partage>, Chemin(id): Chemin<String>, Json(v): Json<serde_json::Value>) -> Response {
+    let d = match demande(&etat.config.donnees, v) {
+        Ok(d) => d,
+        Err(e) => return refus(StatusCode::BAD_REQUEST, "presse_invalide", Some(e)),
+    };
     let (m, hote, port, chemin) = match connexion_ipp(&id, &etat) {
         Ok(x) => x,
         Err(r) => return r,
@@ -312,5 +422,35 @@ mod tests {
             "feuille": f
         }));
         assert_eq!(pages(&preparer(&pdf(1, 148.0, 210.0), &d).unwrap().0), 1);
+    }
+
+    #[test]
+    fn un_modele_complete_la_demande_et_la_demande_le_remplace() {
+        let dossier = std::env::temp_dir().join(format!("eko-presses-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dossier).unwrap();
+        let modele = serde_json::json!({
+            "feuille": { "largeur_mm": 420.0, "hauteur_mm": 297.0, "marge_mm": 0.0 },
+            "imposition": { "mode": "livret", "epaisseur_mm": 0.1 },
+            "consignes": { "copies": 5, "magasin": "tray-2" }
+        });
+        assert!(verifier_modele("Livret A4 agrafé", &modele).is_ok());
+        crate::etat::ecrire(&fichier(&dossier), &Modeles::from([("Livret A4 agrafé".to_string(), modele)]), false).unwrap();
+        let d = super::demande(&dossier, serde_json::json!({ "modele": "Livret A4 agrafé", "travail": "00000000-0000-0000-0000-000000000001", "consignes": { "copies": 2 } })).unwrap();
+        // Les consignes de la demande remplacent celles du modèle, en bloc ; le reste vient du modèle.
+        assert_eq!((d.consignes.copies, d.consignes.magasin.as_deref()), (2, None));
+        assert!(matches!(d.imposition, Imposition::Livret { .. }) && d.feuille.is_some());
+        assert!(super::demande(&dossier, serde_json::json!({ "modele": "absent", "travail": "00000000-0000-0000-0000-000000000001" })).unwrap_err().contains("introuvable"));
+        std::fs::remove_dir_all(&dossier).unwrap();
+    }
+
+    #[test]
+    fn modeles_refuses_quand_un_reglage_est_inconnu_ou_invalide() {
+        assert!(verifier_modele("", &serde_json::json!({})).is_err());
+        assert!(verifier_modele("a/b", &serde_json::json!({})).is_err());
+        assert!(verifier_modele("ok", &serde_json::json!({ "imprimante": "x" })).unwrap_err().contains("inconnu"));
+        assert!(verifier_modele("ok", &serde_json::json!({ "consignes": { "copies": 0 } })).is_err());
+        assert!(verifier_modele("ok", &serde_json::json!({ "feuille": { "largeur_mm": 5.0, "hauteur_mm": 5.0 } })).is_err());
+        assert!(verifier_modele("ok", &serde_json::json!({ "imposition": { "mode": "inconnu" } })).is_err());
+        assert!(verifier_modele("ok", &serde_json::json!({ "consignes": { "copies": 3, "faces": "grand_cote" } })).is_ok());
     }
 }
