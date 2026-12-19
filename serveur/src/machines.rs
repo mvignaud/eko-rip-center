@@ -22,15 +22,18 @@ pub enum Modele {
     /// Canon imagePRESS C750 (presse feuille à feuille, magasin papier et module de
     /// finition) : impression par IPP, PDF directement, sans découpe.
     CanonImagepressC750,
+    /// Fiery G100 (serveur d'impression Fiery d'une presse feuille à feuille) : même
+    /// fonctionnement que la C750, impression par IPP, PDF directement, sans découpe.
+    FieryG100,
 }
 
 impl Modele {
     pub fn imprime(self) -> bool {
-        matches!(self, Modele::EpsonScS80600 | Modele::RolandVersacamm | Modele::CanonImagepressC750)
+        matches!(self, Modele::EpsonScS80600 | Modele::RolandVersacamm | Modele::CanonImagepressC750 | Modele::FieryG100)
     }
 
     pub fn decoupe(self) -> bool {
-        !matches!(self, Modele::EpsonScS80600 | Modele::CanonImagepressC750)
+        !matches!(self, Modele::EpsonScS80600 | Modele::CanonImagepressC750 | Modele::FieryG100)
     }
 }
 
@@ -540,6 +543,15 @@ pub fn envoyer_fichier(c: &Connexion, chemin: &Path, nom: &str) -> Result<u64, S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn les_presses_feuille_a_feuille_impriment_sans_decouper() {
+        for (nom, m) in [("canon_imagepress_c750", Modele::CanonImagepressC750), ("fiery_g100", Modele::FieryG100)] {
+            assert_eq!(serde_json::to_value(m).unwrap(), nom);
+            assert_eq!(serde_json::from_value::<Modele>(serde_json::json!(nom)).unwrap(), m);
+            assert!(m.imprime() && !m.decoupe(), "{nom}");
+        }
+    }
 
     #[test]
     fn catalogue_et_capacites() {

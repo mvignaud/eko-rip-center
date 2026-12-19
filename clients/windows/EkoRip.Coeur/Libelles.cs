@@ -205,6 +205,7 @@ public static class Libelles
         "graphtec_fc7000" => "Graphtec FC7000 (découpe)",
         "roland_versacamm" => "Roland VersaCAMM VP (impression et découpe)",
         "canon_imagepress_c750" => "Canon imagePRESS C750 (presse feuille à feuille)",
+        "fiery_g100" => "Fiery G100 (presse feuille à feuille)",
         _ => m ?? "Machine",
     };
 }

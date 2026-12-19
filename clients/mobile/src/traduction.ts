@@ -85,6 +85,7 @@ export function libelleModele(id: string): string {
     graphtec_fc7000: 'Traceur de découpe',
     roland_versacamm: 'Imprimante-découpeuse',
     canon_imagepress_c750: 'Presse feuille à feuille',
+    fiery_g100: 'Presse feuille à feuille',
   };
   if (connus[id]) return connus[id];
   return /^[a-z0-9_]+$/.test(id) ? id.replace(/_/g, ' ') : id;

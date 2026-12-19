@@ -29,10 +29,11 @@ parité ; d'ici là, 0.Y.Z.
   composé et imposé (`POST /api/presses/apercu`) et envoi (`POST …/presse/envoyer`), refusé avant
   l'envoi si la presse n'annonce pas le magasin, le format ou la finition demandés. Page machine,
   article d'aide et feuille de route mis à jour ; envoi pas encore essayé sur la presse réelle.
+- **Fiery G100 au catalogue** (connexion IPP) : même pilotage que la Canon imagePRESS C750 (sonde, contrôle des consignes, aperçu composé et imposé, envoi, journal). Page machine FR/EN, article d'aide FR/EN, clients Mac, Linux, Windows et mobile à jour ; envoi pas encore essayé sur la presse réelle.
 - **Modèles de travail de presse** (`GET /api/presses/modeles`, `PUT` et `DELETE …/{nom}`, réservés à l'administrateur) : feuille, composition, imposition et consignes réglées une fois, reprises par `"modele": "nom"` à l'aperçu et à l'envoi ; la demande remplace un réglage du modèle.
 - **Journal des envois de presse** (`GET /api/presses/journal`) : chaque envoi à la presse est noté (heure, travail, pages, issue envoyé, refusé ou échec), les 200 derniers.
 - **Contrôle du PDF avant imposition** (`POST /api/presses/controle`) : PDF chiffré ou vide, pages sans taille, formats mélangés, fond perdu manquant ; réponse `constats` et `bloquant`.
-*Canon imagePRESS C750 added (IPP), with probe, option check, composed/imposed preview and send routes; real-press test pending. Groundwork modules: imposition, composition, IPP job tickets.*
+*Fiery G100 added (IPP, same as the Canon). Canon imagePRESS C750 added (IPP), with probe, option check, composed/imposed preview and send routes; real-press test pending. Groundwork modules: imposition, composition, IPP job tickets.*
 
 ## [0.35.0] — 2026-11-12
 

@@ -58,7 +58,7 @@ INTERDITS = [
     (re.compile(r"chatwoot", re.I), "nom du logiciel de support"),
     (re.compile(r"o2switch|\bovh\b|cloudflare|hetzner", re.I), "nom d'hébergeur"),
     (re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"), "adresse IP"),
-    (re.compile(r"\b(?:caldera|onyx|wasatch|ergosoft|fiery|ripcenter|cadlink|flexi)\b", re.I), "nom de concurrent"),
+    (re.compile(r"\b(?:caldera|onyx|wasatch|ergosoft|fiery(?![\s-]+G100\b)|ripcenter|cadlink|flexi)\b", re.I), "nom de concurrent"),
 ]
 IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
 LIEN = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)\)")

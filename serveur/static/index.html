@@ -564,7 +564,7 @@ const textes = {
     connexion_dossier: "Sortie en dossier : plaques copiées, rien n'est imprimé", ajouter_machine: "Ajouter une machine", retirer_machine: "Retirer",
     machines_enregistrees: "Machines enregistrées.",
     note_machines: "Graphtec : régler la machine en HP-GL (Menu > Interface > Command), pas 0,025 mm. Roland VP : découpe par le réseau, à éprouver à l'atelier ; l'impression Roland viendra après capture. Epson SC-S80600 : connexion Réseau (TCP), hôte = adresse de l'imprimante, port 9100 = pilote direct (CMJN séparé en 9 encres et tramé ; blanc et argent en Dossier pour l'instant) ; renseigner le SNMP pour arrêter la sortie sur une alerte (capot ouvert…). Dossier = plaques copiées, rien n'est imprimé.",
-    modeles: { epson_sc_s80600: "Epson SC-S80600 (impression)", mutoh_kona: "Mutoh Kona (découpe)", graphtec_fc7000: "Graphtec FC7000 (découpe)", roland_versacamm: "Roland VersaCAMM VP (impression + découpe)", canon_imagepress_c750: "Canon imagePRESS C750 (presse feuille à feuille)" },
+    modeles: { epson_sc_s80600: "Epson SC-S80600 (impression)", mutoh_kona: "Mutoh Kona (découpe)", graphtec_fc7000: "Graphtec FC7000 (découpe)", roland_versacamm: "Roland VersaCAMM VP (impression + découpe)", canon_imagepress_c750: "Canon imagePRESS C750 (presse feuille à feuille)", fiery_g100: "Fiery G100 (presse feuille à feuille)" },
     connexions: { serie: "Série / USB-série", reseau: "Réseau (TCP)", ipp: "IPP (CUPS, imprimante réseau)", rip_eko: "Renvoi vers un autre RIP E-KO", fichier: "Périphérique (USB…)", dossier: "Dossier" },
     chemin_ipp: "Chemin", uri_ipp: "Adresse IPP", note_ipp: "IPP : le flux de la machine part tel quel (Print-Job, format brut). Avec CUPS, une file « raw » : chemin /printers/<nom de la file>, port 631. Imprimante IPP : souvent /ipp/print.",
     machine_distante: "Machine de l'autre RIP", jeton_renvoi: "Jeton de renvoi", note_renvoi: "Le flux part à l'autre E-KO RIP Center, qui le passe à sa machine (son identifiant). Jeton : sur l'autre serveur, sudo eko-rip-serveur renvoi jeton.",
@@ -905,7 +905,7 @@ const textes = {
     connexion_dossier: "Output to a folder: plates copied, nothing is printed", ajouter_machine: "Add a machine", retirer_machine: "Remove",
     machines_enregistrees: "Machines saved.",
     note_machines: "Graphtec: set the machine to HP-GL (Menu > Interface > Command), 0.025 mm step. Roland VP: cutting over the network, to be tried at the workshop; Roland printing will follow a capture. Epson SC-S80600: Network (TCP) connection, host = the printer's address, port 9100 = direct driver (CMYK split into 9 inks and screened; white and silver through Folder for now); fill in SNMP to stop the output on an alert (cover open…). Folder = plates copied, nothing is printed.",
-    modeles: { epson_sc_s80600: "Epson SC-S80600 (print)", mutoh_kona: "Mutoh Kona (cut)", graphtec_fc7000: "Graphtec FC7000 (cut)", roland_versacamm: "Roland VersaCAMM VP (print + cut)", canon_imagepress_c750: "Canon imagePRESS C750 (sheet-fed press)" },
+    modeles: { epson_sc_s80600: "Epson SC-S80600 (print)", mutoh_kona: "Mutoh Kona (cut)", graphtec_fc7000: "Graphtec FC7000 (cut)", roland_versacamm: "Roland VersaCAMM VP (print + cut)", canon_imagepress_c750: "Canon imagePRESS C750 (sheet-fed press)", fiery_g100: "Fiery G100 (sheet-fed press)" },
     connexions: { serie: "Serial / USB-serial", reseau: "Network (TCP)", ipp: "IPP (CUPS, network printer)", rip_eko: "Forward to another E-KO RIP", fichier: "Device (USB…)", dossier: "Folder" },
     chemin_ipp: "Path", uri_ipp: "IPP address", note_ipp: "IPP: the machine's stream is sent as is (Print-Job, raw format). With CUPS, a raw queue: path /printers/<queue name>, port 631. IPP printer: often /ipp/print.",
     machine_distante: "Machine on the other RIP", jeton_renvoi: "Forwarding token", note_renvoi: "The stream goes to the other E-KO RIP Center, which passes it to its machine (its id). Token: on the other server, sudo eko-rip-serveur renvoi jeton.",
@@ -4014,7 +4014,7 @@ let catalogue = [];
 async function chargerMachines() {
   const c = await api("/api/machines");
   if (!c) return;
-  catalogue = c.map((m) => ({ ...m, modele_imprime: ["epson_sc_s80600", "roland_versacamm", "canon_imagepress_c750"].includes(m.modele), modele_decoupe: !["epson_sc_s80600", "canon_imagepress_c750"].includes(m.modele) }));
+  catalogue = c.map((m) => ({ ...m, modele_imprime: ["epson_sc_s80600", "roland_versacamm", "canon_imagepress_c750", "fiery_g100"].includes(m.modele), modele_decoupe: !["epson_sc_s80600", "canon_imagepress_c750"].includes(m.modele) }));
   // Découpeuse affectée au travail : une machine du catalogue qui découpe.
   const choixCoupe = form.decoupeuse, garde = choixCoupe.value;
   const decoupeuses = catalogue.filter((m) => m.modele_decoupe);
@@ -4031,7 +4031,7 @@ function afficherLateral() {
 }
 
 /** Éditeur du catalogue (Système > Machines). */
-const MODELES = ["epson_sc_s80600", "mutoh_kona", "graphtec_fc7000", "roland_versacamm", "canon_imagepress_c750"];
+const MODELES = ["epson_sc_s80600", "mutoh_kona", "graphtec_fc7000", "roland_versacamm", "canon_imagepress_c750", "fiery_g100"];
 const CONNEXIONS = ["serie", "reseau", "ipp", "rip_eko", "fichier", "dossier"];
 const REPERAGES = ["aucun", "manuel", "cadre", "cadre_code", "cadre_multi"];
 function afficherEditeurMachines() {
