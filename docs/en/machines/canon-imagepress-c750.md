@@ -36,6 +36,7 @@ extra paper supply) and the finishing module are read by the probe: nothing to t
 4b. Check the PDF before preparing it (`POST /api/presses/controle`: `travail`, optional `feuille`, `livret`): encrypted or empty PDF, pages without size or of different formats, missing bleed. The RIP answers `constats` and `bloquant`.
 5. Check the options (`POST /api/machines/<id>/presse/verifier`), then send
    (`POST /api/machines/<id>/presse/envoyer`).
+6. Follow the sends (`GET /api/presses/journal`, filter `?machine=<id>`): the last 200, with time, job, page count and outcome (`envoye` sent, `refuse` if the press lacks the requested options, `echec` if it cannot be reached).
 
 ## Check
 

@@ -195,6 +195,50 @@ pub fn demande(donnees: &std::path::Path, v: serde_json::Value) -> Result<Demand
 }
 
 /// `GET /api/presses/modeles`
+/// Une ligne du journal des envois de presse : qui, quand, quoi, et ce qui en est sorti.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+pub struct Envoi {
+    pub le: u64,
+    pub machine: String,
+    pub travail: Uuid,
+    pub nom: String,
+    pub pages: usize,
+    /// `envoye`, `refuse` (consignes non tenues par la presse) ou `echec` (presse injoignable ou sortie interrompue).
+    pub issue: String,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub detail: Option<String>,
+}
+
+const JOURNAL_MAX: usize = 200;
+
+fn fichier_journal(donnees: &std::path::Path) -> std::path::PathBuf {
+    donnees.join("presses-journal.json")
+}
+
+pub fn lire_journal(donnees: &std::path::Path) -> Vec<Envoi> {
+    crate::etat::lire(&fichier_journal(donnees)).ok().flatten().unwrap_or_default()
+}
+
+/// Ajoute un envoi au journal, borné aux 200 derniers ; une erreur d'écriture ne fait pas échouer l'envoi.
+fn noter_envoi(donnees: &std::path::Path, e: Envoi) {
+    let mut j = lire_journal(donnees);
+    j.push(e);
+    if j.len() > JOURNAL_MAX {
+        j.drain(..j.len() - JOURNAL_MAX);
+    }
+    let _ = crate::etat::ecrire(&fichier_journal(donnees), &j, false);
+}
+
+/// `GET /api/presses/journal?machine=<id>` : les derniers envois, le plus récent d'abord.
+pub async fn journal(State(etat): State<Partage>, axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>) -> Json<Vec<Envoi>> {
+    let mut j = lire_journal(&etat.config.donnees);
+    if let Some(m) = q.get("machine") {
+        j.retain(|e| &e.machine == m);
+    }
+    j.reverse();
+    Json(j)
+}
+
 pub async fn modeles(State(etat): State<Partage>) -> Json<Modeles> {
     Json(lire_modeles(&etat.config.donnees))
 }
@@ -355,6 +399,8 @@ pub async fn envoyer(State(etat): State<Partage>, Chemin(id): Chemin<String>, Js
     };
     let nom = lire_travail(&etat.config.donnees, travail).map(|t| t.nom).unwrap_or_else(|| "Travail".into());
     let connexion = m.connexion.clone();
+    let nom_journal = nom.clone();
+    let pages_journal = lopdf::Document::load_mem(&pdf).map(|d| d.get_pages().len()).unwrap_or(0);
     let envoi = move || -> Result<Vec<String>, String> {
         let caps = presse::sonder(&hote, port, &chemin).map_err(|e| format!("indisponible:{e}"))?;
         let mut refus = caps.verifier(&consignes);
@@ -369,11 +415,27 @@ pub async fn envoyer(State(etat): State<Partage>, Chemin(id): Chemin<String>, Js
         flux.finir()?;
         Ok(vec![])
     };
+    let donnees = etat.config.donnees.clone();
+    let note = |issue: &str, detail: Option<String>| {
+        noter_envoi(&donnees, Envoi { le: super::maintenant(), machine: id.clone(), travail, nom: nom_journal.clone(), pages: pages_journal, issue: issue.into(), detail });
+    };
     match tokio::task::spawn_blocking(envoi).await {
-        Ok(Ok(r)) if r.is_empty() => Json(serde_json::json!({ "envoye": true })).into_response(),
-        Ok(Ok(r)) => refus(StatusCode::CONFLICT, "presse_refus", Some(r.join(" ; "))),
-        Ok(Err(e)) if e.starts_with("indisponible:") => refus(StatusCode::BAD_GATEWAY, "presse_indisponible", Some(e["indisponible:".len()..].to_string())),
-        Ok(Err(e)) => refus(StatusCode::BAD_GATEWAY, "sortie_echouee", Some(e)),
+        Ok(Ok(r)) if r.is_empty() => {
+            note("envoye", None);
+            Json(serde_json::json!({ "envoye": true })).into_response()
+        }
+        Ok(Ok(r)) => {
+            note("refuse", Some(r.join(" ; ")));
+            refus(StatusCode::CONFLICT, "presse_refus", Some(r.join(" ; ")))
+        }
+        Ok(Err(e)) if e.starts_with("indisponible:") => {
+            note("echec", Some(e["indisponible:".len()..].to_string()));
+            refus(StatusCode::BAD_GATEWAY, "presse_indisponible", Some(e["indisponible:".len()..].to_string()))
+        }
+        Ok(Err(e)) => {
+            note("echec", Some(e.clone()));
+            refus(StatusCode::BAD_GATEWAY, "sortie_echouee", Some(e))
+        }
         Err(e) => refus(StatusCode::INTERNAL_SERVER_ERROR, "erreur_interne", Some(e.to_string())),
     }
 }
@@ -489,5 +551,19 @@ mod tests {
         assert!(verifier_modele("ok", &serde_json::json!({ "feuille": { "largeur_mm": 5.0, "hauteur_mm": 5.0 } })).is_err());
         assert!(verifier_modele("ok", &serde_json::json!({ "imposition": { "mode": "inconnu" } })).is_err());
         assert!(verifier_modele("ok", &serde_json::json!({ "consignes": { "copies": 3, "faces": "grand_cote" } })).is_ok());
+    }
+
+    #[test]
+    fn le_journal_garde_les_200_derniers_envois() {
+        let d = std::env::temp_dir().join(format!("eko-journal-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for i in 0..205u64 {
+            noter_envoi(&d, Envoi { le: i, machine: "c750".into(), travail: Uuid::nil(), nom: "t".into(), pages: 1, issue: "envoye".into(), detail: None });
+        }
+        let j = lire_journal(&d);
+        assert_eq!(j.len(), JOURNAL_MAX);
+        assert_eq!(j[0].le, 5);
+        assert_eq!(j.last().unwrap().le, 204);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

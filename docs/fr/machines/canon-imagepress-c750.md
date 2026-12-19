@@ -38,6 +38,7 @@ sont lus par la sonde : rien à saisir à la main.
 4b. Contrôler le PDF avant de le préparer (`POST /api/presses/controle` : `travail`, `feuille`, `livret` facultatifs) : PDF chiffré ou vide, pages sans taille ou de formats différents, fond perdu absent. Le RIP répond `constats` et `bloquant`.
 5. Contrôler les consignes (`POST /api/machines/<id>/presse/verifier`), puis envoyer
    (`POST /api/machines/<id>/presse/envoyer`).
+6. Suivre les envois (`GET /api/presses/journal`, filtre `?machine=<id>`) : les 200 derniers, avec l'heure, le travail, le nombre de pages et l'issue (`envoye`, `refuse` si la presse n'a pas les options demandées, `echec` si elle est injoignable).
 
 ## Vérifier
 
