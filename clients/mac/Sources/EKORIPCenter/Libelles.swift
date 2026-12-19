@@ -233,6 +233,7 @@ enum Libelles {
         case "graphtec_fc7000": return "Graphtec FC7000 (découpe)"
         case "roland_versacamm": return "Roland VersaCAMM VP (impression et découpe)"
         case "canon_imagepress_c750": return "Canon imagePRESS C750 (presse feuille à feuille)"
+        case "fiery_g100": return "Fiery G100 (presse feuille à feuille)"
         default: return m ?? "Machine"
         }
     }

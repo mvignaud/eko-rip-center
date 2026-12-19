@@ -5636,7 +5636,7 @@ async fn executer(etat: Partage, s: file::Sortie) {
         Some(m) => match (s.operation(), m.connexion.clone()) {
             (machines::Operation::Impression, machines::Connexion::Dossier) => sortir_les_plaques(&etat, &s, m.modele).await.map(|()| None).map_err(echec),
             (machines::Operation::Impression, c) if m.modele == machines::Modele::EpsonScS80600 && c.flux_direct() => imprimer_sur_l_epson(&etat, &s, &m, c).await.map(Some),
-            (machines::Operation::Impression, _) if m.modele == machines::Modele::CanonImagepressC750 => Err(echec(format!("{} : envoi par les routes presse (/api/machines/{}/presse/envoyer)", m.nom, m.id))),
+            (machines::Operation::Impression, _) if matches!(m.modele, machines::Modele::CanonImagepressC750 | machines::Modele::FieryG100) => Err(echec(format!("{} : envoi par les routes presse (/api/machines/{}/presse/envoyer)", m.nom, m.id))),
             (machines::Operation::Impression, _) => Err(echec(format!("pilote d'impression à venir pour {}", m.nom))),
             (machines::Operation::Decoupe, _) => envoyer_la_decoupe(&etat, &s, m).await.map(|()| None).map_err(echec),
         },
