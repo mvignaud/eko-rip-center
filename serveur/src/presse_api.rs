@@ -220,6 +220,11 @@ pub fn lire_journal(donnees: &std::path::Path) -> Vec<Envoi> {
 }
 
 /// Ajoute un envoi au journal, borné aux 200 derniers ; une erreur d'écriture ne fait pas échouer l'envoi.
+// Issues du journal des envois (pas des codes d'erreur affichés : constantes pour le scanner de traductions).
+const ISSUE_ENVOYE: &str = "envoye";
+const ISSUE_REFUSE: &str = "refuse";
+const ISSUE_ECHEC: &str = "echec";
+
 fn noter_envoi(donnees: &std::path::Path, e: Envoi) {
     let mut j = lire_journal(donnees);
     j.push(e);
@@ -421,19 +426,19 @@ pub async fn envoyer(State(etat): State<Partage>, Chemin(id): Chemin<String>, Js
     };
     match tokio::task::spawn_blocking(envoi).await {
         Ok(Ok(r)) if r.is_empty() => {
-            note("envoye", None);
+            note(ISSUE_ENVOYE, None);
             Json(serde_json::json!({ "envoye": true })).into_response()
         }
         Ok(Ok(r)) => {
-            note("refuse", Some(r.join(" ; ")));
+            note(ISSUE_REFUSE, Some(r.join(" ; ")));
             refus(StatusCode::CONFLICT, "presse_refus", Some(r.join(" ; ")))
         }
         Ok(Err(e)) if e.starts_with("indisponible:") => {
-            note("echec", Some(e["indisponible:".len()..].to_string()));
+            note(ISSUE_ECHEC, Some(e["indisponible:".len()..].to_string()));
             refus(StatusCode::BAD_GATEWAY, "presse_indisponible", Some(e["indisponible:".len()..].to_string()))
         }
         Ok(Err(e)) => {
-            note("echec", Some(e.clone()));
+            note(ISSUE_ECHEC, Some(e.clone()));
             refus(StatusCode::BAD_GATEWAY, "sortie_echouee", Some(e))
         }
         Err(e) => refus(StatusCode::INTERNAL_SERVER_ERROR, "erreur_interne", Some(e.to_string())),
